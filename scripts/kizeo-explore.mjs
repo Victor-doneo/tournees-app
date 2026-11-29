@@ -42,3 +42,19 @@ if (srList) {
   console.log(`\n=== Liste du champ SR (id ${srList}, statut ${lr2.status}, ${items.length} lignes) ===`)
   for (const it of items.slice(0, 80)) console.log(JSON.stringify(it).slice(0, 160))
 }
+
+// Cinq déclarations les plus récentes de TA830 : valeurs réellement saisies (sans photos)
+{
+  const r0 = await fetch(`${base}/forms/${f.id}/data/advanced`, { method: 'POST', headers: { ...h, 'Content-Type': 'application/json' }, body: JSON.stringify({ onlyFinished: true, limit: 1 }) })
+  const total = Number((await r0.json().catch(() => ({})))?.recordsTotal || 0)
+  const r1 = await fetch(`${base}/forms/${f.id}/data/advanced`, { method: 'POST', headers: { ...h, 'Content-Type': 'application/json' }, body: JSON.stringify({ onlyFinished: true, limit: Math.min(total || 3000, 20000) }) })
+  const all = (await r1.json().catch(() => ({})))?.data || []
+  all.sort((a, b) => String(b._create_time).localeCompare(String(a._create_time)))
+  const mine = all.filter(x => JSON.stringify(x).includes('TA830'))
+  console.log(`\n=== 5 dernières déclarations TA830 (sur ${all.length} lues, total ${total}) ===`)
+  for (const x of mine.slice(0, 5)) {
+    const o = { _create_time: x._create_time, _answer_time: x._answer_time, _user_name: x._user_name }
+    for (const [k, v] of Object.entries(x)) if (!k.startsWith('_')) o[k] = typeof v === 'string' && v.length > 70 ? v.slice(0, 70) + '…' : v
+    console.log(JSON.stringify(o))
+  }
+}
