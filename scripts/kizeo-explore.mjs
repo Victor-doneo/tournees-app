@@ -58,3 +58,9 @@ if (srList) {
     console.log(JSON.stringify(o))
   }
 }
+
+// Envois automatiques configurés sur le formulaire (mails à l'enregistrement) : pour savoir si un essai préviendrait quelqu'un
+console.log('\n=== Mails / exports automatiques du formulaire ===')
+console.log('emails :', JSON.stringify(def.emails || []).slice(0, 1500))
+console.log('exports :', JSON.stringify(def.exports || []).slice(0, 600))
+console.log('droits utilisateur :', JSON.stringify(def.currentUserRights || {}).slice(0, 400))
