@@ -6,10 +6,15 @@
 set -euo pipefail
 [ "$(id -u)" -eq 0 ] || { echo "Lance ce script avec sudo."; exit 1; }
 DIR=/opt/superflash-reflex
-apt-get install -y xvfb x11vnc novnc websockify xterm >/dev/null
-read -r -s -p "Choisis un mot de passe pour l'écran distant (8 caractères, jamais le mot de passe REFLEX) : " VP; echo
+export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a
+echo "Étape 1/3 : installation des paquets (1 à 2 minutes la première fois)…"
+apt-get install -y xvfb x11vnc novnc websockify xterm >/dev/null 2>&1 || { echo "ERREUR : installation des paquets impossible (relance, ou copie-moi le message : apt-get install -y xvfb x11vnc novnc websockify xterm)"; exit 1; }
+echo "Paquets installés."
+echo "Étape 2/3 : mot de passe de l'écran distant"
+read -r -s -p "Choisis un mot de passe (8 caractères minimum, ce n'est PAS celui de REFLEX) puis Entrée : " VP < /dev/tty; echo
 x11vnc -storepasswd "$VP" /root/.vnc-reflex >/dev/null 2>&1; unset VP
 pkill -f "Xvfb :99" 2>/dev/null || true; pkill -f "x11vnc -display :99" 2>/dev/null || true; pkill -f "websockify.*6080" 2>/dev/null || true
+echo "Étape 3/3 : démarrage de l'écran distant…"
 Xvfb :99 -screen 0 1600x900x24 >/dev/null 2>&1 &
 sleep 2
 x11vnc -display :99 -rfbauth /root/.vnc-reflex -localhost -forever -shared -quiet >/dev/null 2>&1 &
