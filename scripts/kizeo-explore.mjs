@@ -32,3 +32,13 @@ const dj = await dr.json().catch(() => ({}))
 console.log('\n=== 3 dernières réponses (structure brute, tronquée) ===')
 console.log('statut', dr.status, '| clés :', Object.keys(dj || {}).join(', '))
 for (const r of (dj?.data || []).slice(0, 3)) { console.log(JSON.stringify(r, (k, v) => (typeof v === 'string' && v.length > 60 ? v.slice(0, 60) + '…' : v)).slice(0, 1500)) }
+
+// Liste externe utilisée par le champ « SR » (les champs Mail plateforme / MZ / RDS en dépendent)
+const srList = def.fields?.sr?.list_id
+if (srList) {
+  const lr2 = await fetch(`${base}/lists/${srList}`, { headers: h })
+  const lj2 = await lr2.json().catch(() => ({}))
+  const items = lj2?.list?.items || lj2?.items || []
+  console.log(`\n=== Liste du champ SR (id ${srList}, statut ${lr2.status}, ${items.length} lignes) ===`)
+  for (const it of items.slice(0, 80)) console.log(JSON.stringify(it).slice(0, 160))
+}
