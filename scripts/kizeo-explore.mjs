@@ -17,13 +17,18 @@ const f = forms.find(x => String(x.name).toLowerCase().includes(want)) || forms.
 if (!f) { console.log(`Formulaire « ${FORM_NAME || '04 - Envoi CMR'} » introuvable`); process.exit(0) }
 const def = (await (await fetch(`${base}/forms/${f.id}`, { headers: h })).json())?.form || {}
 console.log(`\n=== Champs de « ${f.name} » (id ${f.id}) ===`)
+const lab = it => (it && typeof it === 'object' ? (it.name ?? it.caption ?? it.label ?? JSON.stringify(it)) : it)
+const items = v => { const it = v.items ?? v.choices; if (!it) return ''; const arr = Array.isArray(it) ? it : Object.values(it); return ' | choix : ' + arr.map(lab).slice(0, 40).join(' ; ') }
+const fl = def.fields || {}
+console.log('(clés du formulaire :', Object.keys(def).join(', '), ')')
 const walk = (fields, d = 0) => { for (const [k, v] of Object.entries(fields || {})) {
-  console.log(`${'  '.repeat(d)}- ${k} | ${v.type || ''} | « ${v.caption || ''} »${v.required ? ' | obligatoire' : ''}${v.items ? ' | choix : ' + (Array.isArray(v.items) ? v.items.map(i => i.name || i).join(', ') : Object.keys(v.items).join(', ')) : ''}`)
+  console.log(`${'  '.repeat(d)}- ${k} | ${v.type || ''} | « ${v.caption || ''} »${v.required ? ' | obligatoire' : ''}${items(v)}`)
+  if (['reference', 'select', 'choice'].includes(v.type)) console.log(`${'  '.repeat(d)}    brut : ${JSON.stringify(v).slice(0, 400)}`)
   if (v.fields) walk(v.fields, d + 1) } }
-const fl = def.fields || def.pages?.flatMap(p => Object.entries(p.fields || {})) || {}
 walk(Array.isArray(fl) ? Object.fromEntries(fl) : fl)
 // 3 dernières réponses (pour voir des valeurs réelles) — champs seulement, sans photos
 const dr = await fetch(`${base}/forms/${f.id}/data/advanced`, { method: 'POST', headers: { ...h, 'Content-Type': 'application/json' }, body: JSON.stringify({ onlyFinished: true, order: [{ col: 'creation', type: 'DESC' }], limit: 3 }) })
 const dj = await dr.json().catch(() => ({}))
-console.log('\n=== 3 dernières réponses ===')
-for (const r of (dj?.data || []).slice(0, 3)) { const o = {}; for (const [k, v] of Object.entries(r.fields || {})) { const val = v?.value; o[k] = typeof val === 'string' && val.length > 80 ? val.slice(0, 80) + '…' : val }; console.log(JSON.stringify(o)) }
+console.log('\n=== 3 dernières réponses (structure brute, tronquée) ===')
+console.log('statut', dr.status, '| clés :', Object.keys(dj || {}).join(', '))
+for (const r of (dj?.data || []).slice(0, 3)) { console.log(JSON.stringify(r, (k, v) => (typeof v === 'string' && v.length > 60 ? v.slice(0, 60) + '…' : v)).slice(0, 1500)) }
