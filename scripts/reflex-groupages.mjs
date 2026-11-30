@@ -18,7 +18,9 @@ if (e1) { console.log('Lecture groupages impossible :', e1.message); process.exi
 const since = iso(new Date(Date.now() - 14 * 864e5))
 const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(new Date()) // la réception n'existe dans REFLEX qu'à partir du jour de chargement
 const since4 = iso(new Date(Date.now() - 4 * 864e5))
-const { data: sans } = await sb.from('groupages').select('*').or(`numero_reception.is.null,and(manquants_nb.is.null,date_chargement.gte.${since4})`).gte('date_chargement', since).lte('date_chargement', today).order('date_chargement', { ascending: false }).limit(10)
+const qSans = cols => sb.from('groupages').select('*').or(`numero_reception.is.null,${cols}and(manquants_nb.is.null,date_chargement.gte.${since4})`).gte('date_chargement', since).lte('date_chargement', today).order('date_chargement', { ascending: false }).limit(10)
+let { data: sans, error: e2 } = await qSans('colis_attendus.is.null,')
+if (e2) { console.log('colonne colis_attendus absente (migration supabase_migration_groupages_colis.sql à lancer) :', e2.message); ({ data: sans } = await qSans('')) }
 const ids = new Set((demandes || []).map(g => g.id))
 const todo = [...(demandes || []).map(g => ({ g, decl: true })), ...(sans || []).filter(g => !ids.has(g.id)).map(g => ({ g, decl: false }))]
 if (!todo.length) { console.log('Aucun groupage à traiter'); process.exit(0) }
@@ -257,7 +259,7 @@ try {
       if (decl) await sb.from('groupages').update({ decl_reflex_statut: 'erreur', decl_reflex_detail: r.error, decl_reflex_at: now }).eq('id', g.id)
       continue
     }
-    const patch = { numero_reception: r.ref }
+    const patch = { numero_reception: r.ref, colis_attendus: r.attendus }
     if (!decl && r.valide) { patch.manquants_nb = r.manquants; patch.manquants_bp = r.bp }
     if (decl) {
       patch.manquants_nb = r.manquants
@@ -266,7 +268,8 @@ try {
       if (r.manquants > 0 && !r.bp.length) { patch.decl_reflex_statut = 'erreur'; patch.decl_reflex_detail = `${r.manquants} manquant(s) mais aucune ligne Mqt cochée trouvée` }
       else { patch.decl_reflex_statut = 'fait'; patch.decl_reflex_detail = r.manquants > 0 ? `${r.manquants} manquant(s) : ${r.bp.join(', ')}` : 'Aucun manquant' }
     }
-    const { error } = await sb.from('groupages').update(patch).eq('id', g.id)
+    let { error } = await sb.from('groupages').update(patch).eq('id', g.id)
+    if (error && /colis_attendus/.test(error.message)) { delete patch.colis_attendus; ({ error } = await sb.from('groupages').update(patch).eq('id', g.id)) }
     if (error) console.log(`  ${g.groupage} : écriture impossible (${error.message})`)
   }
 } catch (err) {
