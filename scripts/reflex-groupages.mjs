@@ -16,7 +16,8 @@ const iso = d => d.toISOString().slice(0, 10)
 const { data: demandes, error: e1 } = await sb.from('groupages').select('*').eq('decl_reflex_statut', 'demande').order('date_chargement')
 if (e1) { console.log('Lecture groupages impossible :', e1.message); process.exit(1) }
 const since = iso(new Date(Date.now() - 14 * 864e5))
-const { data: sans } = await sb.from('groupages').select('*').is('numero_reception', null).gte('date_chargement', since).order('date_chargement', { ascending: false }).limit(10)
+const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(new Date()) // la réception n'existe dans REFLEX qu'à partir du jour de chargement
+const { data: sans } = await sb.from('groupages').select('*').is('numero_reception', null).gte('date_chargement', since).lte('date_chargement', today).order('date_chargement', { ascending: false }).limit(10)
 const ids = new Set((demandes || []).map(g => g.id))
 const todo = [...(demandes || []).map(g => ({ g, decl: true })), ...(sans || []).filter(g => !ids.has(g.id)).map(g => ({ g, decl: false }))]
 if (!todo.length) { console.log('Aucun groupage à traiter'); process.exit(0) }
@@ -178,13 +179,11 @@ async function setDate(jjmmaaaa, endTime) {
   if (endTime) await put(r[3], endTime)
 }
 
-// Ferme les fenêtres ouvertes par Ctrl+L (HFR115) et par la recherche (HFRE01) pour revenir à l'écran de sélection
-async function backToSelection() {
-  for (let i = 0; i < 5; i++) {
-    const titles = await page.evaluate(() => [...document.querySelectorAll('.a-window-title, .dijitDialogTitle, [class*=title]')].filter(e => e.offsetParent !== null).map(e => e.innerText.trim()))
-    if (!titles.some(t => /^(HFR115|HFRE01)/.test(t))) return
-    await closeResults()
-  }
+// S'assure que l'écran de sélection est affiché (ferme les fenêtres de résultats, sinon rouvre l'écran par le menu)
+async function ensureForm() {
+  const has = () => page.locator('div.a-outputtext', { hasText: /Référence\s+réception/ }).filter({ visible: true }).count()
+  for (let i = 0; i < 3 && !(await has()); i++) { await closeResults(); await sleep(800) }
+  if (!(await has())) await openSelection()
 }
 
 // Lignes de la fenêtre HFR115 : 7 cellules [Ligne, Article, VL, Libellé, Qté, Mqt, Val] ; la grille défile, on la parcourt entièrement
@@ -210,29 +209,36 @@ async function readLignes() {
 }
 
 async function traiter({ g, decl }) {
-  await backToSelection()
-  await setDate(fmtDate(g.date_chargement))
-  await search(g.groupage + '*')
-  let rows = []
-  for (let i = 0; i < 8 && !rows.length; i++) { rows = await readRows(g.groupage); if (!rows.length) await sleep(1500) }
-  const want = g.groupage + jjmm(g.date_chargement)
-  const hit = rows.find(c => c.includes(want)) || rows.find(c => c.some(x => x.startsWith(g.groupage) && /^\d{6,}$/.test(x)))
-  if (!hit) return { error: `Réception introuvable dans REFLEX (${g.groupage}* le ${fmtDate(g.date_chargement)})` }
-  const ri = hit.findIndex(x => x === want || (x.startsWith(g.groupage) && /^\d{6,}$/.test(x)))
-  const ref = hit[ri]
-  const attendus = parseInt(hit[ri + 1]) || 0, recus = parseInt(hit[ri + 2]) || 0, manquants = parseInt(hit[ri + 3]) || 0
-  console.log(`  ${g.groupage} : référence ${ref}, attendus ${attendus}, réceptionnés ${recus}, manquants ${manquants}`)
-  const res = { ref, attendus, recus, manquants, bp: [] }
-  if (decl && manquants > 0) {
-    await page.locator('.dgrid-row', { hasText: ref }).filter({ visible: true }).first().click(); await sleep(800)
-    await page.keyboard.press('Control+L')
-    for (let i = 0; i < 12; i++) { if (await page.getByText(/^HFR115/).filter({ visible: true }).count()) break; await sleep(1000) }
-    await sleep(2500)
-    const lignes = await readLignes()
-    res.bp = [...new Set(lignes.filter(l => l.mqt).map(l => l.article))]
-    console.log(`  ${g.groupage} : ${lignes.length} ligne(s) lue(s), ${res.bp.length} avec Mqt coché : ${res.bp.join(', ')}`)
+  await ensureForm()
+  let lignesOuvertes = false
+  try {
+    await setDate(fmtDate(g.date_chargement))
+    await search(g.groupage + '*')
+    let rows = []
+    for (let i = 0; i < 8 && !rows.length; i++) { rows = await readRows(g.groupage); if (!rows.length) await sleep(1500) }
+    const want = g.groupage + jjmm(g.date_chargement)
+    const hit = rows.find(c => c.includes(want)) || rows.find(c => c.some(x => x.startsWith(g.groupage) && /^\d{6,}$/.test(x)))
+    if (!hit) { console.log(`  ${g.groupage} : introuvable dans REFLEX pour le ${fmtDate(g.date_chargement)}`); return { error: `Réception introuvable dans REFLEX (${g.groupage}* le ${fmtDate(g.date_chargement)})` } }
+    const ri = hit.findIndex(x => x === want || (x.startsWith(g.groupage) && /^\d{6,}$/.test(x)))
+    const ref = hit[ri]
+    const attendus = parseInt(hit[ri + 1]) || 0, recus = parseInt(hit[ri + 2]) || 0, manquants = parseInt(hit[ri + 3]) || 0
+    console.log(`  ${g.groupage} : référence ${ref}, attendus ${attendus}, réceptionnés ${recus}, manquants ${manquants}`)
+    const res = { ref, attendus, recus, manquants, bp: [] }
+    if (decl && manquants > 0) {
+      await page.locator('.dgrid-row', { hasText: ref }).filter({ visible: true }).first().click(); await sleep(800)
+      await page.keyboard.press('Control+L')
+      for (let i = 0; i < 12; i++) { if (await page.getByText(/^HFR115/).filter({ visible: true }).count()) break; await sleep(1000) }
+      lignesOuvertes = true
+      await sleep(2500)
+      const lignes = await readLignes()
+      res.bp = [...new Set(lignes.filter(l => l.mqt).map(l => l.article))]
+      console.log(`  ${g.groupage} : ${lignes.length} ligne(s) lue(s), ${res.bp.length} avec Mqt coché : ${res.bp.join(', ')}`)
+    }
+    return res
+  } finally {
+    if (lignesOuvertes) await closeResults() // fenêtre des lignes (HFR115)
+    await closeResults() // fenêtre des résultats
   }
-  return res
 }
 
 let crashed = null
