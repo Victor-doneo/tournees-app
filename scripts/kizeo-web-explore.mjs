@@ -3,7 +3,7 @@
 import { chromium } from 'playwright'
 import fs from 'node:fs'
 const { KIZEO_USER, KIZEO_PASSWORD, KIZEO_COMPANY } = process.env
-if (!KIZEO_USER || !KIZEO_PASSWORD) { console.log('KIZEO_USER / KIZEO_PASSWORD manquants'); process.exit(1) }
+if (!KIZEO_USER || !KIZEO_PASSWORD || !KIZEO_COMPANY) { console.log('KIZEO_USER / KIZEO_PASSWORD manquants'); process.exit(1) }
 fs.mkdirSync('kizeo-shots', { recursive: true })
 const b = await chromium.launch(); const page = await (await b.newContext({ viewport: { width: 1400, height: 1000 }, locale: 'fr-FR' })).newPage()
 const sleep = ms => new Promise(r => setTimeout(r, ms))
@@ -15,9 +15,10 @@ const dump = async t => {
 }
 try {
   await page.goto('https://www.kizeoforms.com/', { waitUntil: 'domcontentloaded', timeout: 60000 }); await sleep(3000); await shot('1-accueil'); await dump('accueil')
-  const f = async (re, v) => { const l = page.locator('input:visible').filter({ has: page.locator('xpath=.') }); const all = await page.locator('input:visible').all()
-    for (const i of all) { const a = ((await i.getAttribute('name')) || '') + ((await i.getAttribute('id')) || '') + ((await i.getAttribute('placeholder')) || ''); if (re.test(a)) { await i.fill(v); return true } } return false }
-  console.log('société', await f(/company|societe|soci/i, KIZEO_COMPANY || ''), 'user', await f(/user|login|ident|mail/i, KIZEO_USER), 'mdp', await f(/pass|mdp/i, KIZEO_PASSWORD))
+  // Connexion en 2 étapes : code entreprise > Continuer, puis identifiant / mot de passe
+  await page.fill('#code_ent', KIZEO_COMPANY || ''); await page.click('#connectButton'); await sleep(5000); await shot('1b-etape2'); await dump('étape 2 (identifiants)')
+  const f = async (re, v) => { for (const i of await page.locator('input:visible').all()) { const a = ((await i.getAttribute('name')) || '') + ((await i.getAttribute('id')) || '') + ((await i.getAttribute('type')) || '') + ((await i.getAttribute('placeholder')) || ''); if (re.test(a)) { await i.fill(v); return true } } return false }
+  console.log('mdp', await f(/pass|mdp/i, KIZEO_PASSWORD), 'user', await f(/user|login|ident|mail|email/i, KIZEO_USER))
   await page.keyboard.press('Enter'); await sleep(6000); await shot('2-apres-connexion'); await dump('après connexion')
   console.log('\nTexte visible :', (await page.innerText('body').catch(() => '')).replace(/\s+/g, ' ').slice(0, 1500))
 } catch (e) { console.log('ERREUR', e.message); await shot('erreur') }

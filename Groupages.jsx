@@ -108,6 +108,13 @@ export default function Groupages() {
     setError('')
     await patch(r.id, { decl_demandee_at: null, decl_demandee_par: null, decl_reflex_statut: 'a_faire', decl_reflex_detail: null, decl_reflex_at: null, decl_kizeo_statut: 'a_faire', decl_kizeo_detail: null, decl_kizeo_at: null, camion_plombe: null, plomb_identique: null })
   }
+  // Remise à zéro complète de la ligne : déclaration, heures, photo CMR, manquants (relus ensuite dans REFLEX). Le n° de réception et les colis attendus sont conservés.
+  async function reinitialiser(r) {
+    if (!window.confirm(`Réinitialiser complètement le groupage ${r.groupage} (${fr(r.date_chargement)}) ?\n\nSont remis à zéro : déclaration REFLEX/Kizeo, heures, photo CMR et manquants.\nCe qui est déjà écrit dans REFLEX ou envoyé à Kizeo n'est PAS annulé là-bas.`)) return
+    setError('')
+    const ok = await patch(r.id, { decl_demandee_at: null, decl_demandee_par: null, decl_reflex_statut: 'a_faire', decl_reflex_detail: null, decl_reflex_at: null, decl_kizeo_statut: 'a_faire', decl_kizeo_detail: null, decl_kizeo_at: null, camion_plombe: null, plomb_identique: null, heure_presentation: null, fin_dechargement: null, date_heures: null, cmr_photo_path: null, manquants_nb: null, manquants_bp: null })
+    if (ok && r.cmr_photo_path) await supabase.storage.from(BUCKET).remove([r.cmr_photo_path]).catch(() => {})
+  }
   async function supprimer(r) {
     if (!window.confirm(`Supprimer définitivement le groupage ${r.groupage} (chargement du ${fr(r.date_chargement)}) ?\n\nLa ligne, ses heures et sa photo de CMR seront supprimées. Cette action est irréversible.`)) return
     setError('')
@@ -204,6 +211,7 @@ export default function Groupages() {
                         {r.decl_reflex_statut === 'a_faire' && r.decl_kizeo_statut === 'a_faire'
                           ? <button type="button" className="btn btn-primary" style={{ fontSize: 12, padding: '4px 10px' }} onClick={() => declarer(r)} title={manque(r).length ? `À renseigner : ${manque(r).join(', ')}` : 'Déclarer dans REFLEX puis Kizeo'}><Send size={13} /> Déclarer</button>
                           : <button type="button" className="btn btn-secondary" style={{ fontSize: 11, padding: '2px 8px', alignSelf: 'flex-start' }} onClick={() => annulerDeclaration(r)} title="Remet la déclaration de cette ligne à zéro dans Superflash"><RotateCcw size={12} /> Annuler la déclaration</button>}
+                        <button type="button" className="btn btn-ghost" style={{ fontSize: 11, padding: '2px 8px', alignSelf: 'flex-start', color: 'var(--red, #b91c1c)' }} onClick={() => reinitialiser(r)} title="Remet toute la ligne à zéro (déclaration, heures, CMR, manquants)"><RotateCcw size={12} /> Réinitialiser la ligne</button>
                         {(r.decl_reflex_detail || r.decl_kizeo_detail) && <div style={{ fontSize: 11, color: 'var(--gray-500, #6b7280)' }}>{[r.decl_reflex_detail, r.decl_kizeo_detail].filter(Boolean).join(' · ')}</div>}
                       </div>
                     </td>
