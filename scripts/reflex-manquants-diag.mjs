@@ -157,25 +157,22 @@ async function dumpForm(titre) {
   console.log('libellés :', JSON.stringify(d.labs.slice(0, 40)))
   console.log('champs   :', JSON.stringify(d.ins.slice(0, 40)))
 }
-// Remplit le champ situé à droite du libellé « Date » (reprend le format jj/mm/aa ou jj/mm/aaaa déjà affiché)
-async function setDate(jjmmaaaa) {
+// « Date de réception » : 4 champs [date début, heure début, date fin, heure fin]. On remplit les deux dates avec la date de chargement
+// (format jj/mm/aa comme l'affichage de REFLEX ; DATE_FMT=long pour jj/mm/aaaa) ; END_TIME=23:59:59 pour élargir l'heure de fin.
+async function setDate(jjmmaaaa, endTime) {
   const r = await page.evaluate(() => {
     const vis = e => e.offsetParent !== null
-    const labs = [...document.querySelectorAll('div.a-outputtext')].filter(e => vis(e) && /^Date\b/i.test(e.textContent.trim()))
-    return labs.map(l => { const b = l.getBoundingClientRect(); const c = [...document.querySelectorAll('input')].filter(i => vis(i) && Math.abs(i.getBoundingClientRect().y - b.y) < 10 && i.getBoundingClientRect().x > b.x).sort((a, c) => a.getBoundingClientRect().x - c.getBoundingClientRect().x); return { label: l.textContent.trim(), ids: c.map(i => ({ id: i.id, v: i.value })) } })
+    const lab = [...document.querySelectorAll('div.a-outputtext')].filter(e => vis(e) && /^Date de réception/i.test(e.textContent.trim()))[0]
+    if (!lab) return null
+    const b = lab.getBoundingClientRect()
+    return [...document.querySelectorAll('input')].filter(i => vis(i) && Math.abs(i.getBoundingClientRect().y - b.y) < 10 && i.getBoundingClientRect().x > b.x).sort((a, c) => a.getBoundingClientRect().x - c.getBoundingClientRect().x).map(i => ({ id: i.id, v: i.value }))
   })
-  console.log('Champs Date repérés :', JSON.stringify(r))
-  const first = r.find(x => x.ids.length)
-  if (!first) { console.log('Aucun champ Date trouvé : renseigne-le à la main dans une 2e passe'); return }
-  for (const f of first.ids.slice(0, 2)) { // « du » et « au » si deux champs
-    const cur = f.v || ''
-    const m = cur.match(/^(\d{2})\/(\d{2})\/(\d{2,4})$/)
-    const [j, mo, a] = jjmmaaaa.split('/')
-    const val = m && m[3].length === 2 ? `${j}/${mo}/${a.slice(-2)}` : jjmmaaaa
-    const inp = page.locator(`[id="${f.id}"]`)
-    await inp.click(); await inp.fill(''); await inp.type(val, { delay: 40 }); await inp.press('Tab')
-    console.log(`  champ ${f.id} : « ${cur} » -> « ${val} »`)
-  }
+  if (!r || r.length < 4) { console.log('Champs « Date de réception » introuvables', JSON.stringify(r)); return }
+  const [j, mo, a] = jjmmaaaa.split('/')
+  const val = process.env.DATE_FMT === 'long' ? jjmmaaaa : `${j}/${mo}/${a.slice(-2)}`
+  const put = async (f, v) => { const inp = page.locator(`[id="${f.id}"]`); await inp.click(); await inp.fill(''); await inp.type(v, { delay: 40 }); await inp.press('Tab'); console.log(`  champ ${f.id} : « ${f.v} » -> « ${v} »`) }
+  await put(r[0], val); await put(r[2], val)
+  if (endTime) await put(r[3], endTime)
 }
 
 const dump = async titre => {
@@ -198,10 +195,11 @@ try {
   await login()
   await openSelection()
   await dumpForm('avant')
-  if (GROUPAGE && DATE_CHARG) await setDate(DATE_CHARG)
+  if (GROUPAGE && DATE_CHARG) await setDate(DATE_CHARG, process.env.END_TIME)
   await search(GROUPAGE ? KEY + '*' : KEY)
   let cells = await readRows(KEY)
   for (let i = 0; i < 8 && !cells.length; i++) { await sleep(1500); cells = await readRows(KEY) }
+  await shot('diag-0')
   console.log(`Recherche ${GROUPAGE ? KEY + '*' + (DATE_CHARG ? ' au ' + DATE_CHARG : '') : KEY} : ${cells.length} ligne(s)`)
   for (const c of cells.slice(0, 5)) console.log('  ligne :', JSON.stringify(c))
   await dump('Résultat de la recherche Référence réception')
