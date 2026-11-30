@@ -128,7 +128,7 @@ export default function Groupages() {
           : !rows.length ? <div className="card" style={{ padding: 24, textAlign: 'center', color: 'var(--gray-400)' }}>Aucun groupage sur la période</div>
           : (
             <div className="table-wrapper"><table>
-              <thead><tr><th>Chargement</th><th>Groupage</th><th>N° réception (REFLEX)</th><th>Transporteur</th><th>Poids</th><th>Présentation camion</th><th>Fin déchargement</th><th>CMR</th><th>Déclaration</th><th>Défaillance</th></tr></thead>
+              <thead><tr><th>Chargement</th><th>Groupage</th><th>N° réception (REFLEX)</th><th>Transporteur</th><th>Poids</th><th>Manquants</th><th>Présentation camion</th><th>Fin déchargement</th><th>CMR</th><th>Déclaration</th><th>Défaillance</th></tr></thead>
               <tbody>
                 {rows.map(r => (
                   <tr key={r.id}>
@@ -137,6 +137,7 @@ export default function Groupages() {
                     <td style={{ fontFamily: 'monospace' }}>{r.numero_reception || '—'}</td>
                     <td>{r.transporteur || '—'}</td>
                     <td>{r.poids != null ? String(r.poids).replace('.', ',') : '—'}</td>
+                    <td style={{ fontSize: 13 }}>{r.manquants_nb == null ? <span style={{ color: 'var(--gray-400)' }} title="Lu dans REFLEX une fois la réception validée">—</span> : r.manquants_nb === 0 ? '0' : <span style={{ color: 'var(--red, #b91c1c)', fontWeight: 600 }}>{r.manquants_nb}{(r.manquants_bp || []).length ? <div style={{ fontWeight: 400, fontFamily: 'monospace', fontSize: 11 }}>{r.manquants_bp.join(', ')}</div> : null}</span>}</td>
                     <td><input type="time" className="form-input" style={{ width: 'auto' }} defaultValue={hhmm(r.heure_presentation)} onBlur={e => { if (e.target.value !== hhmm(r.heure_presentation)) patch(r.id, { heure_presentation: e.target.value || null }) }} /></td>
                     <td><input type="time" className="form-input" style={{ width: 'auto' }} defaultValue={hhmm(r.fin_dechargement)} onBlur={e => { if (e.target.value !== hhmm(r.fin_dechargement)) patch(r.id, { fin_dechargement: e.target.value || null }) }} /></td>
                     <td>

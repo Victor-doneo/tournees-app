@@ -17,7 +17,8 @@ const { data: demandes, error: e1 } = await sb.from('groupages').select('*').eq(
 if (e1) { console.log('Lecture groupages impossible :', e1.message); process.exit(1) }
 const since = iso(new Date(Date.now() - 14 * 864e5))
 const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(new Date()) // la réception n'existe dans REFLEX qu'à partir du jour de chargement
-const { data: sans } = await sb.from('groupages').select('*').is('numero_reception', null).gte('date_chargement', since).lte('date_chargement', today).order('date_chargement', { ascending: false }).limit(10)
+const since4 = iso(new Date(Date.now() - 4 * 864e5))
+const { data: sans } = await sb.from('groupages').select('*').or(`numero_reception.is.null,and(manquants_nb.is.null,date_chargement.gte.${since4})`).gte('date_chargement', since).lte('date_chargement', today).order('date_chargement', { ascending: false }).limit(10)
 const ids = new Set((demandes || []).map(g => g.id))
 const todo = [...(demandes || []).map(g => ({ g, decl: true })), ...(sans || []).filter(g => !ids.has(g.id)).map(g => ({ g, decl: false }))]
 if (!todo.length) { console.log('Aucun groupage à traiter'); process.exit(0) }
@@ -223,8 +224,9 @@ async function traiter({ g, decl }) {
     const ref = hit[ri]
     const attendus = parseInt(hit[ri + 1]) || 0, recus = parseInt(hit[ri + 2]) || 0, manquants = parseInt(hit[ri + 3]) || 0
     console.log(`  ${g.groupage} : référence ${ref}, attendus ${attendus}, réceptionnés ${recus}, manquants ${manquants}`)
-    const res = { ref, attendus, recus, manquants, bp: [] }
-    if (decl && manquants > 0) {
+    const valide = !!(hit[ri + 9] || '').trim() // « Date validation réception » renseignée : les manquants sont définitifs
+    const res = { ref, attendus, recus, manquants, valide, bp: [] }
+    if (manquants > 0 && (valide || decl)) {
       await page.locator('.dgrid-row', { hasText: ref }).filter({ visible: true }).first().click(); await sleep(800)
       await page.keyboard.press('Control+L')
       for (let i = 0; i < 12; i++) { if (await page.getByText(/^HFR115/).filter({ visible: true }).count()) break; await sleep(1000) }
@@ -256,6 +258,7 @@ try {
       continue
     }
     const patch = { numero_reception: r.ref }
+    if (!decl && r.valide) { patch.manquants_nb = r.manquants; patch.manquants_bp = r.bp }
     if (decl) {
       patch.manquants_nb = r.manquants
       patch.manquants_bp = r.manquants > 0 ? r.bp : []
