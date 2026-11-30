@@ -180,7 +180,7 @@ const inspect = async titre => {
       libelles: [...document.querySelectorAll('div.a-outputtext')].filter(vis).map(e => ({ t: e.innerText.trim().slice(0, 40), ...pos(e) })).filter(m => m.t).slice(0, 60),
       champs: [...document.querySelectorAll('input')].filter(vis).map(e => ({ id: e.id, v: e.value, ...pos(e) })).slice(0, 60),
       boutons: [...document.querySelectorAll('button')].filter(vis).map(e => ({ t: e.innerText.trim().slice(0, 30), ...pos(e) })).filter(m => m.t),
-      cases: [...document.querySelectorAll('.a-checkbox, input[type=checkbox], [class*=checkbox]')].filter(vis).slice(0, 20).map(e => ({ c: String(e.className).slice(0, 60), ...pos(e) })),
+      cases: [...document.querySelectorAll('input.dijitCheckBoxInput')].filter(vis).map(e => { const w = e.closest('.a-checkbox') || e.parentElement; const lab = w && w.querySelector('.a-checkboxlabel'); return { id: e.id, cochee: e.checked, libelle: lab ? lab.innerText.trim() : (w ? w.innerText.trim().slice(0, 60) : ''), ...pos(e) } }),
     }
   })
   console.log(`\n=== ${titre} ===`)
