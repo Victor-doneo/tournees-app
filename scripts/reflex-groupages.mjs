@@ -173,7 +173,7 @@ async function closeResults() {
 
 // « Date de réception » : 4 champs [date début, heure début, date fin, heure fin]. On remplit les deux dates avec la date de chargement
 // (format jj/mm/aa comme l'affichage de REFLEX ; DATE_FMT=long pour jj/mm/aaaa) ; END_TIME=23:59:59 pour élargir l'heure de fin.
-async function setDate(jjmmaaaa, endTime) {
+async function setDate(jjmmaaaa, endTime, finJJMMAAAA) {
   const r = await page.evaluate(() => {
     const vis = e => e.offsetParent !== null
     const lab = [...document.querySelectorAll('div.a-outputtext')].filter(e => vis(e) && /^Date de réception/i.test(e.textContent.trim()))[0]
@@ -185,7 +185,9 @@ async function setDate(jjmmaaaa, endTime) {
   const [j, mo, a] = jjmmaaaa.split('/')
   const val = process.env.DATE_FMT === 'long' ? jjmmaaaa : `${j}/${mo}/${a.slice(-2)}`
   const put = async (f, v) => { const inp = page.locator(`[id="${f.id}"]`); await inp.click(); await inp.fill(''); await inp.type(v, { delay: 40 }); await inp.press('Tab'); console.log(`  champ ${f.id} : « ${f.v} » -> « ${v} »`) }
-  await put(r[0], val); await put(r[2], val)
+  const [j2, mo2, a2] = (finJJMMAAAA || jjmmaaaa).split('/')
+  const val2 = process.env.DATE_FMT === 'long' ? (finJJMMAAAA || jjmmaaaa) : `${j2}/${mo2}/${a2.slice(-2)}`
+  await put(r[0], val); await put(r[2], val2)
   if (endTime) await put(r[3], endTime)
 }
 
@@ -222,14 +224,19 @@ async function traiter({ g, decl }) {
   await ensureForm()
   let lignesOuvertes = false
   try {
-    await setDate(fmtDate(g.date_chargement))
+    // La réception peut être créée dans REFLEX un ou plusieurs jours après la date de chargement indiquée dans le mail : fenêtre de 5 jours
+    const plus = n => { const d = new Date(g.date_chargement + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10) }
+    await setDate(fmtDate(g.date_chargement), undefined, fmtDate(plus(4)))
     await search(g.groupage + '*')
     let rows = []
     for (let i = 0; i < 8 && !rows.length; i++) { rows = await readRows(g.groupage); if (!rows.length) await sleep(1500) }
     const want = g.groupage + jjmm(g.date_chargement)
-    const hit = rows.find(c => c.includes(want)) || rows.find(c => c.some(x => x.startsWith(g.groupage) && /^\d{6,}$/.test(x)))
-    if (!hit) { console.log(`  ${g.groupage} : introuvable dans REFLEX pour le ${fmtDate(g.date_chargement)}`); return { error: `Réception introuvable dans REFLEX (${g.groupage}* le ${fmtDate(g.date_chargement)})` } }
-    const ri = hit.findIndex(x => x === want || (x.startsWith(g.groupage) && /^\d{6,}$/.test(x)))
+    const isRef = x => x.startsWith(g.groupage) && /^\d{6,}$/.test(x)
+    const dkey = c => { const m = (c.find(x => /^\d{2}\/\d{2}\/\d{4}$/.test(x)) || '').split('/'); return m.length === 3 ? m[2] + m[1] + m[0] : '99999999' }
+    // la référence exacte (groupage + JJMM du chargement) si elle existe, sinon la première réception de la fenêtre
+    const hit = rows.find(c => c.includes(want)) || rows.filter(c => c.some(isRef)).sort((a, b) => dkey(a).localeCompare(dkey(b)))[0]
+    if (!hit) { console.log(`  ${g.groupage} : introuvable dans REFLEX du ${fmtDate(g.date_chargement)} au ${fmtDate(plus(4))}`); return { error: `Réception introuvable dans REFLEX (${g.groupage}* du ${fmtDate(g.date_chargement)} au ${fmtDate(plus(4))})` } }
+    const ri = hit.findIndex(x => x === want || isRef(x))
     const ref = hit[ri]
     const attendus = parseInt(hit[ri + 1]) || 0, recus = parseInt(hit[ri + 2]) || 0, manquants = parseInt(hit[ri + 3]) || 0
     console.log(`  ${g.groupage} : référence ${ref}, attendus ${attendus}, réceptionnés ${recus}, manquants ${manquants}`)
