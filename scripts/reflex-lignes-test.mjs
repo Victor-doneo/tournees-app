@@ -169,28 +169,30 @@ async function setDate(jjmmaaaa, endTime, finJJMMAAAA) {
 
 
 // Lignes de la fenêtre HFR115 : 7 cellules [Ligne, Article, VL, Libellé, Qté, Mqt, Val].
-// La liste est virtuelle (seules ~20 lignes sont présentes dans la page) : on la fait défiler à la molette et on cumule les lignes vues.
+// La liste charge ses lignes par blocs de ~20 quand on descend (liste « à la demande ») : on fait défiler à la molette, avec la souris
+// sur le CADRE de la liste (qui ne bouge pas), et on cumule les lignes vues.
 async function readLignes() {
   const out = new Map()
-  const lignesVisibles = () => [...document.querySelectorAll('.dgrid-row')].filter(r => r.offsetParent !== null && r.querySelectorAll('td.dgrid-cell').length === 7)
   const grab = () => page.evaluate(() => [...document.querySelectorAll('.dgrid-row')].filter(r => r.offsetParent !== null).map(r => [...r.querySelectorAll('td.dgrid-cell')]).filter(t => t.length === 7)
     .map(t => ({ ligne: t[0].innerText.trim(), article: t[1].innerText.trim(), libelle: t[3].innerText.trim(), mqt: !/unchecked/.test(t[5].innerHTML) && /checked/.test(t[5].innerHTML) })))
-  const centre = () => page.evaluate(() => { const row = [...document.querySelectorAll('.dgrid-row')].filter(r => r.offsetParent !== null && r.querySelectorAll('td.dgrid-cell').length === 7)[0]; if (!row) return null; const b = row.getBoundingClientRect(); return { x: Math.round(b.x + Math.min(b.width, 400) / 2), y: Math.round(b.y + b.height / 2) } })
+  const cadre = () => page.evaluate(() => { // cadre visible de la liste des lignes (celle dont les lignes ont 7 cellules)
+    const row = [...document.querySelectorAll('.dgrid-row')].filter(r => r.offsetParent !== null && r.querySelectorAll('td.dgrid-cell').length === 7)[0]
+    const sc = row && row.closest('.dgrid-scroller'); if (!sc) return null
+    const b = sc.getBoundingClientRect(); return { x: Math.round(b.x + Math.min(b.width, 600) / 2), y: Math.round(b.y + b.height / 2) }
+  })
   const step = () => page.evaluate(() => { // secours : défilement par scrollTop
     const row = [...document.querySelectorAll('.dgrid-row')].filter(r => r.offsetParent !== null && r.querySelectorAll('td.dgrid-cell').length === 7)[0]
-    if (!row) return
-    let el = row; while (el && !(el.classList && el.classList.contains('dgrid-scroller'))) el = el.parentElement
-    if (el) el.scrollTop = el.scrollTop + Math.max(100, el.clientHeight - 40)
+    const sc = row && row.closest('.dgrid-scroller'); if (sc) sc.scrollTop = sc.scrollTop + Math.max(100, sc.clientHeight - 20)
   })
   let sansNouveau = 0
-  for (let i = 0; i < 200 && sansNouveau < 5; i++) {
+  for (let i = 0; i < 300 && sansNouveau < 8; i++) {
     const avant = out.size
     for (const l of await grab()) out.set(l.ligne + '|' + l.article, l)
     sansNouveau = out.size === avant ? sansNouveau + 1 : 0
-    const c = await centre()
-    if (c) { await page.mouse.move(c.x, c.y); await page.mouse.wheel(0, 450) }
-    await step()
-    await sleep(450)
+    const c = await cadre()
+    if (c) { await page.mouse.move(c.x, c.y); await page.mouse.wheel(0, 700) }
+    if (sansNouveau >= 3) await step()
+    await sleep(500)
   }
   return [...out.values()]
 }
