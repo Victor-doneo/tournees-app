@@ -33,10 +33,22 @@ try {
   console.log('option 04 trouvée :', await opt.count())
   await opt.click({ timeout: 5000 }).catch(e => console.log('clic option impossible', e.message)); await sleep(7000)
   await vis('après clic sur 04 - Envoi CMR'); await shot('6-formulaire')
-  if (/Date de R|Photo CMR|N° de Tourn/i.test(await page.innerText('body').catch(() => ''))) console.log('\n>>> FORMULAIRE OUVERT')
-  else { // essai au clavier : saisie dans le champ puis Entrée
-    const inp = page.locator('input[placeholder="Sélectionner une valeur"]').first()
-    await inp.click().catch(() => {}); await inp.fill('04 - Envoi').catch(() => {}); await sleep(1500); await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter'); await sleep(7000)
-    await vis('après saisie clavier'); await shot('7-formulaire-clavier') }
+  const formOuvert = async () => /Date de R|Photo CMR|N° de Tourn/i.test(await page.innerText('body').catch(() => ''))
+  // Boutons visibles : libellé, aria, titre, icône (RIEN n'est cliqué ici)
+  const btns = await page.evaluate(() => [...document.querySelectorAll('button,[role=button],a.v-btn')].filter(e => e.offsetParent).map((e, i) => ({ i, txt: (e.innerText || '').trim().slice(0, 40), aria: e.getAttribute('aria-label') || '', title: e.getAttribute('title') || '', cls: (e.className || '').toString().slice(0, 80), icon: (e.querySelector('i,svg,span[class*=mdi]')?.className?.baseVal ?? e.querySelector('i,svg,span[class*=mdi]')?.className ?? '').toString().slice(0, 60) })))
+  console.log('\nBoutons visibles :'); for (const x of btns) console.log(JSON.stringify(x))
+  if (await formOuvert()) console.log('\n>>> FORMULAIRE OUVERT')
+  else {
+    const ok = /add|plus|open|play|arrow|forward|chevron|create|nouve|new|start|next|right|check-circle/i, ko = /delete|trash|close|clear|send|save|valid|envoyer|enregistr|suppr|feedback|cancel/i
+    const cand = btns.filter(x => { const t = `${x.txt} ${x.aria} ${x.title} ${x.icon} ${x.cls}`; return ok.test(t) && !ko.test(t) })
+    console.log('\nBoutons candidats :', JSON.stringify(cand))
+    if (cand.length === 1) { await page.locator('button,[role=button],a.v-btn').filter({ has: page.locator(':scope') }).evaluateAll((els, i) => { const v = els.filter(e => e.offsetParent); v[i] && v[i].click() }, cand[0].i).catch(e => console.log('clic impossible', e.message)); await sleep(7000); await vis('après clic sur le bouton candidat'); await shot('8-apres-bouton'); console.log((await formOuvert()) ? '\n>>> FORMULAIRE OUVERT' : '\n>>> formulaire toujours fermé') }
+    else console.log('\n>>> pas de bouton candidat unique : aucun clic effectué')
+  }
+  if (await formOuvert()) {
+    const champs = await page.evaluate(() => [...document.querySelectorAll('input,textarea,select,[role=combobox],[contenteditable=true]')].filter(e => e.offsetParent || e.type === 'file').map(e => `${e.tagName.toLowerCase()}#${e.id} type=${e.type || ''} name=${e.name || ''} ph=${e.placeholder || ''} aria=${e.getAttribute('aria-label') || ''}`))
+    console.log('\nCHAMPS DU FORMULAIRE :'); console.log(champs.join('\n'))
+    console.log('\nTexte du formulaire :', (await page.innerText('body').catch(() => '')).replace(/\s+/g, ' ').slice(0, 2500))
+  }
 } catch (e) { console.log('ERREUR', e.message); await shot('erreur') }
 await b.close()
