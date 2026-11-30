@@ -262,7 +262,7 @@ async function traiter({ g, decl }) {
     if (decl) {
       if (!g.heure_presentation || !g.fin_dechargement) throw new Error('Heure de présentation ou fin de déchargement manquante')
       // Écriture réelle dans REFLEX seulement si REFLEX_WRITE=1 dans le .env du serveur ; sinon la fenêtre est remplie puis annulée
-      res.dates = await majDates(ref, String(g.heure_presentation).slice(0, 5), String(g.fin_dechargement).slice(0, 5), { dry: process.env.REFLEX_WRITE !== '1' })
+      res.dates = await majDates(ref, String(g.heure_presentation).slice(0, 5), String(g.fin_dechargement).slice(0, 5), g.date_heures || g.date_chargement, { dry: process.env.REFLEX_WRITE !== '1' })
     }
     if (manquants > 0 && (valide || decl)) {
       await page.locator('.dgrid-row', { hasText: ref }).filter({ visible: true }).first().click(); await sleep(800)
@@ -283,7 +283,7 @@ async function traiter({ g, decl }) {
 
 
 // Met à jour « Dates transporteur » d'une réception : clic droit > Transporteur > Dates transporteur…
-// « Transporteur arrivé » = date du jour + heure de présentation ; « Transporteur parti » = date du jour + fin de déchargement.
+// « Transporteur arrivé » = date de complétion des heures (date_heures) + heure de présentation ; « Transporteur parti » = date du jour + fin de déchargement.
 // La ligne « Passage à quai » n'est pas touchée. dry = true : on remplit puis on ANNULE (rien n'est enregistré).
 // Après un enregistrement réel, la fenêtre est rouverte et relue pour vérifier que REFLEX a bien pris les valeurs.
 const todayParis = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(new Date()) // aaaa-mm-jj
@@ -312,12 +312,12 @@ async function ouvrirDates(ref) {
   for (let i = 0; i < 10 && lignes.length < 3; i++) { await sleep(1000); lignes = await lireDates() } // la fenêtre peut mettre quelques secondes à s'afficher
   return lignes
 }
-async function majDates(ref, arrivee, parti, { dry }) {
+async function majDates(ref, arrivee, parti, dateISO, { dry }) {
   let lignes = await ouvrirDates(ref)
   const lA = lignes.find(l => /arriv/i.test(l.label)), lP = lignes.find(l => /parti/i.test(l.label))
   if (!lA || !lP || lA.champs.length < 2 || lP.champs.length < 2) { await fermerDates(); throw new Error(`Lignes « Transporteur arrivé / parti » introuvables : ${JSON.stringify(lignes.map(l => l.label))}`) }
   const avant = { arrivee: lA.champs.map(c => c.v).join(' '), parti: lP.champs.map(c => c.v).join(' ') }
-  const [aa, mm, jj] = todayParis().split('-'); const jour = `${jj}/${mm}/${aa.slice(-2)}`
+  const [aa, mm, jj] = String(dateISO || todayParis()).slice(0, 10).split('-'); const jour = `${jj}/${mm}/${aa.slice(-2)}`
   const remplir = async (l, hhmm) => {
     if (!l.checked) { await page.locator(`[id="${l.cbId}"]`).click({ force: true }).catch(() => {}); await sleep(500) }
     const [d, h] = l.champs
