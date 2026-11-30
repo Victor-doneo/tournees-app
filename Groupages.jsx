@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { supabase } from './supabase'
-import { Truck, Camera, Plus, Send, AlertTriangle } from 'lucide-react'
+import { Truck, Camera, Plus, Send, AlertTriangle, RotateCcw, Trash2 } from 'lucide-react'
 import { CreateDefaillanceModal } from './Defaillances'
 
 const BUCKET = 'cmr-photos'
@@ -34,6 +34,7 @@ export default function Groupages() {
   const [busy, setBusy] = useState('')
   const [urls, setUrls] = useState({})
   const [adding, setAdding] = useState(false)
+  const [canDelete, setCanDelete] = useState(false) // suppression réservée à un seul compte (fonction SQL can_delete_groupages)
   const [defRow, setDefRow] = useState(null) // groupage pour lequel on déclare une défaillance
   const [nw, setNw] = useState({ groupage: '', transporteur: '', date_chargement: today() })
 
@@ -50,6 +51,7 @@ export default function Groupages() {
     } else setUrls({})
   }
   useEffect(() => { load() }, [from, to]) // eslint-disable-line
+  useEffect(() => { supabase.rpc('can_delete_groupages').then(({ data, error: e }) => setCanDelete(!e && data === true)) }, [])
 
   async function patch(id, fields) {
     const { error: e } = await supabase.from('groupages').update({ ...fields, updated_at: new Date().toISOString() }).eq('id', id)
@@ -85,6 +87,23 @@ export default function Groupages() {
     if (!window.confirm(`Déclarer le groupage ${r.groupage} dans REFLEX puis Kizeo ?`)) return
     const { data: { user } } = await supabase.auth.getUser()
     await patch(r.id, { decl_demandee_at: new Date().toISOString(), decl_demandee_par: user?.id || null, camion_plombe: true, plomb_identique: true, decl_reflex_statut: 'demande', decl_kizeo_statut: 'demande', decl_reflex_detail: null, decl_kizeo_detail: null })
+  }
+  // Remet la ligne à zéro côté Superflash (statuts et détails). N'annule PAS ce qui a déjà été écrit dans REFLEX ou envoyé à Kizeo.
+  async function annulerDeclaration(r) {
+    if (r.decl_reflex_statut === 'en_cours' || r.decl_kizeo_statut === 'en_cours') { setError('Une déclaration est en cours de traitement : réessaie dans quelques minutes'); return }
+    const fait = r.decl_reflex_statut === 'fait' || r.decl_kizeo_statut === 'fait'
+    if (!window.confirm(`Annuler la déclaration du groupage ${r.groupage} et remettre la ligne à zéro ?` + (fait ? '\n\nAttention : ce qui a déjà été enregistré dans REFLEX ou envoyé à Kizeo n\'est PAS annulé là-bas.' : ''))) return
+    setError('')
+    await patch(r.id, { decl_demandee_at: null, decl_demandee_par: null, decl_reflex_statut: 'a_faire', decl_reflex_detail: null, decl_reflex_at: null, decl_kizeo_statut: 'a_faire', decl_kizeo_detail: null, decl_kizeo_at: null, camion_plombe: null, plomb_identique: null })
+  }
+  async function supprimer(r) {
+    if (!window.confirm(`Supprimer définitivement le groupage ${r.groupage} (chargement du ${fr(r.date_chargement)}) ?\n\nLa ligne, ses heures et sa photo de CMR seront supprimées. Cette action est irréversible.`)) return
+    setError('')
+    const { error: e, count } = await supabase.from('groupages').delete({ count: 'exact' }).eq('id', r.id)
+    if (e) { setError(`Suppression impossible : ${e.message}`); return }
+    if (!count) { setError('Suppression refusée (droit insuffisant ou migration supabase_migration_groupages_suppression.sql non lancée)'); return }
+    if (r.cmr_photo_path) await supabase.storage.from(BUCKET).remove([r.cmr_photo_path]).catch(() => {})
+    setRows(rs => rs.filter(x => x.id !== r.id))
   }
   async function reessayer(r, part) {
     await patch(r.id, part === 'reflex' ? { decl_reflex_statut: 'demande', decl_reflex_detail: null } : { decl_kizeo_statut: 'demande', decl_kizeo_detail: null })
@@ -128,7 +147,7 @@ export default function Groupages() {
           : !rows.length ? <div className="card" style={{ padding: 24, textAlign: 'center', color: 'var(--gray-400)' }}>Aucun groupage sur la période</div>
           : (
             <div className="table-wrapper"><table>
-              <thead><tr><th>Chargement</th><th>Groupage</th><th>N° réception (REFLEX)</th><th>Transporteur</th><th>Colis attendus</th><th>Poids</th><th>Manquants</th><th>Présentation camion</th><th>Fin déchargement</th><th>CMR</th><th>Déclaration</th><th>Défaillance</th></tr></thead>
+              <thead><tr><th>Chargement</th><th>Groupage</th><th>N° réception (REFLEX)</th><th>Transporteur</th><th>Colis attendus</th><th>Poids</th><th>Manquants</th><th>Présentation camion</th><th>Fin déchargement</th><th>CMR</th><th>Déclaration</th><th>Défaillance</th>{canDelete && <th></th>}</tr></thead>
               <tbody>
                 {rows.map(r => (
                   <tr key={r.id}>
@@ -156,7 +175,7 @@ export default function Groupages() {
                         <div style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 12 }}>Kizeo <Pill s={r.decl_kizeo_statut} detail={r.decl_kizeo_detail} />{r.decl_kizeo_statut === 'erreur' && <button type="button" className="btn btn-secondary" style={{ fontSize: 11, padding: '1px 6px' }} onClick={() => reessayer(r, 'kizeo')}>Réessayer</button>}</div>
                         {r.decl_reflex_statut === 'a_faire' && r.decl_kizeo_statut === 'a_faire'
                           ? <button type="button" className="btn btn-primary" style={{ fontSize: 12, padding: '4px 10px' }} onClick={() => declarer(r)} title={manque(r).length ? `À renseigner : ${manque(r).join(', ')}` : 'Déclarer dans REFLEX puis Kizeo'}><Send size={13} /> Déclarer</button>
-                          : null}
+                          : <button type="button" className="btn btn-secondary" style={{ fontSize: 11, padding: '2px 8px', alignSelf: 'flex-start' }} onClick={() => annulerDeclaration(r)} title="Remet la déclaration de cette ligne à zéro dans Superflash"><RotateCcw size={12} /> Annuler la déclaration</button>}
                         {(r.decl_reflex_detail || r.decl_kizeo_detail) && <div style={{ fontSize: 11, color: 'var(--gray-500, #6b7280)' }}>{[r.decl_reflex_detail, r.decl_kizeo_detail].filter(Boolean).join(' · ')}</div>}
                       </div>
                     </td>
@@ -165,6 +184,7 @@ export default function Groupages() {
                         <button type="button" className="btn btn-secondary" style={{ fontSize: 12, padding: '4px 10px' }} onClick={() => setDefRow(r)}><AlertTriangle size={13} /> Déclarer</button>
                       </div>
                     </td>
+                    {canDelete && <td><button type="button" className="btn btn-ghost" style={{ color: 'var(--red, #b91c1c)', padding: '4px 6px' }} onClick={() => supprimer(r)} title="Supprimer ce groupage"><Trash2 size={15} /></button></td>}
                   </tr>
                 ))}
               </tbody>
