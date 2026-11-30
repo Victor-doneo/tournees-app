@@ -20,16 +20,16 @@ try {
   const f = async (re, v) => { for (const i of await page.locator('input:visible').all()) { const a = ((await i.getAttribute('name')) || '') + ((await i.getAttribute('id')) || '') + ((await i.getAttribute('type')) || '') + ((await i.getAttribute('placeholder')) || ''); if (re.test(a)) { await i.fill(v); return true } } return false }
   console.log('mdp', await f(/pass|mdp/i, KIZEO_PASSWORD), 'user', await f(/user|login|ident|mail|email/i, KIZEO_USER))
   await page.keyboard.press('Enter'); await sleep(6000); await shot('2-apres-connexion'); await dump('après connexion')
-  // Étape 3 : pop-ups, menu « Données » (sans lien : menu déroulant), puis « Saisir les données » > « 04 - Envoi CMR » (ouverture seulement, RIEN n'est rempli ni envoyé)
+  // Étape 3 : page de saisie ; ouverture de la liste déroulante des formulaires puis du formulaire « 04 - Envoi CMR ». RIEN n'est rempli ni envoyé ; les brouillons ne sont pas touchés.
   await page.evaluate(() => { for (const b of document.querySelectorAll('button')) if (/^(Ok|Me le rappeler plus tard)$/.test(b.innerText.trim())) b.click() }); await sleep(1500)
-  const vis = async t => { const l = await page.evaluate(() => [...document.querySelectorAll('a,button,li,[role=menuitem],[role=option],span,div')].filter(e => e.offsetParent && e.children.length === 0 && e.innerText && e.innerText.trim().length < 60).map(e => `${e.tagName.toLowerCase()}:${e.innerText.trim()}${e.getAttribute('href') ? ' -> ' + e.getAttribute('href') : ''}`)); console.log(`\n--- ${t} (${l.length}) ---\n` + [...new Set(l)].slice(0, 90).join('\n')) }
-  await vis('page après fermeture des pop-ups')
-  await page.evaluate(() => { const a = [...document.querySelectorAll('a')].find(x => /^Données$/.test(x.innerText.trim())); if (a) { a.click() } }); await sleep(2500)
-  await page.locator('a:has-text("Données")').first().hover().catch(() => {}); await sleep(1500)
-  await vis('après clic sur Données'); await shot('3-donnees')
-  const sa = page.getByText(/Saisir/i).first()
-  if (await sa.count()) { await sa.click().catch(() => {}); await sleep(3500); await vis('après clic sur Saisir'); await shot('3b-saisir') }
+  await page.goto('https://forms.kizeo.com/data/create', { waitUntil: 'domcontentloaded' }); await sleep(5000)
+  const vis = async t => { const l = await page.evaluate(() => [...document.querySelectorAll('a,button,li,input,select,textarea,[role=combobox],[role=option],[role=listbox],span,div,label')].filter(e => e.offsetParent && (e.children.length === 0 || /^(INPUT|SELECT|TEXTAREA)$/.test(e.tagName)) && ((e.innerText || e.value || e.placeholder || e.id || '').trim().length < 70)).map(e => `${e.tagName.toLowerCase()}${e.id ? '#' + e.id : ''}${e.getAttribute('role') ? '[' + e.getAttribute('role') + ']' : ''}${e.type && e.tagName === 'INPUT' ? '(' + e.type + ')' : ''}:${(e.innerText || e.value || e.placeholder || '').trim()}${e.getAttribute('aria-label') ? ' aria=' + e.getAttribute('aria-label') : ''}`)); console.log(`\n--- ${t} (${l.length}) | ${page.url()} ---\n` + [...new Set(l)].slice(0, 120).join('\n')) }
+  await vis('page de saisie')
+  // ouvre la liste déroulante (premier champ de sélection visible)
+  const dd = page.locator('[role=combobox], select, input[placeholder], .select, [class*=select]').first()
+  console.log('liste déroulante trouvée :', await dd.count()); await dd.click({ timeout: 4000 }).catch(e => console.log('clic liste impossible', e.message)); await sleep(2500)
+  await vis('liste ouverte'); await shot('5-liste')
   const fCmr = page.getByText(/04\s*-\s*Envoi CMR/i).first()
-  if (await fCmr.count()) { await fCmr.click().catch(() => {}); await sleep(6000); await shot('4-formulaire'); await vis('Formulaire 04 - Envoi CMR'); console.log('URL :', page.url()) } else console.log('\n« 04 - Envoi CMR » non visible')
+  if (await fCmr.count()) { await fCmr.click().catch(() => {}); await sleep(7000); await shot('6-formulaire'); await vis('formulaire 04 - Envoi CMR ouvert') } else console.log('\n« 04 - Envoi CMR » non visible dans la liste')
 } catch (e) { console.log('ERREUR', e.message); await shot('erreur') }
 await b.close()
