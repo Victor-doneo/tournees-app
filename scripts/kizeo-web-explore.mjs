@@ -5,7 +5,7 @@ import fs from 'node:fs'
 const { KIZEO_USER, KIZEO_PASSWORD, KIZEO_COMPANY } = process.env
 if (!KIZEO_USER || !KIZEO_PASSWORD || !KIZEO_COMPANY) { console.log('KIZEO_USER / KIZEO_PASSWORD manquants'); process.exit(1) }
 fs.mkdirSync('kizeo-shots', { recursive: true })
-const b = await chromium.launch(); const page = await (await b.newContext({ viewport: { width: 1400, height: 1000 }, locale: 'fr-FR' })).newPage()
+const b = await chromium.launch(); const ctx = await b.newContext({ viewport: { width: 1400, height: 1000 }, locale: 'fr-FR' }); let page = await ctx.newPage()
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 const shot = async n => { await page.screenshot({ path: `kizeo-shots/${n}.png` }).catch(() => {}) }
 const dump = async t => {
@@ -37,7 +37,10 @@ try {
   const panneau = page.locator('.v-expansion-panel').filter({ has: page.locator('.v-expansion-panel-header', { hasText: /^\s*04 - Envoi CMR\s*$/ }) })
   const bSaisir = panneau.locator('button:has-text("Saisir des données")').first()
   console.log('panneau « 04 - Envoi CMR » :', await panneau.count(), '| bouton Saisir :', await bSaisir.count())
-  if (await panneau.count() === 1 && await bSaisir.count()) { await bSaisir.click({ timeout: 5000 }).catch(e => console.log('clic bouton impossible', e.message)); await sleep(9000); await vis('après clic sur « Saisir des données » du panneau 04'); await shot('7b-saisie') }
+  if (await panneau.count() === 1 && await bSaisir.count()) { await bSaisir.click({ timeout: 5000 }).catch(e => console.log('clic bouton impossible', e.message)); await sleep(9000)
+    const pages = ctx.pages(); console.log('onglets ouverts :', pages.length, pages.map(x => x.url()).join(' | '))
+    if (pages.length > 1) { page = pages[pages.length - 1]; await page.bringToFront().catch(() => {}); await sleep(6000); console.log('onglet suivi :', page.url(), '| titre :', await page.title().catch(() => '')) }
+    const frames = page.frames().map(f => f.url()).filter(Boolean); console.log('cadres de la page :', JSON.stringify(frames)); await vis('après clic sur « Saisir des données » du panneau 04'); await shot('7b-saisie') }
   const formOuvert = async () => /Date de R|Photo CMR|N° de Tourn/i.test(await page.innerText('body').catch(() => ''))
   // Boutons visibles : libellé, aria, titre, icône (RIEN n'est cliqué ici)
   const btns = await page.evaluate(() => [...document.querySelectorAll('button,[role=button],a.v-btn')].filter(e => e.offsetParent).map((e, i) => ({ i, txt: (e.innerText || '').trim().slice(0, 40), aria: e.getAttribute('aria-label') || '', title: e.getAttribute('title') || '', cls: (e.className || '').toString().slice(0, 80), icon: (e.querySelector('i,svg,span[class*=mdi]')?.className?.baseVal ?? e.querySelector('i,svg,span[class*=mdi]')?.className ?? '').toString().slice(0, 60) })))
