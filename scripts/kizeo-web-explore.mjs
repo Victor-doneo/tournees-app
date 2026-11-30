@@ -33,6 +33,10 @@ try {
   console.log('option 04 trouvée :', await opt.count())
   await opt.click({ timeout: 5000 }).catch(e => console.log('clic option impossible', e.message)); await sleep(7000)
   await vis('après clic sur 04 - Envoi CMR'); await shot('6-formulaire')
+  // Après sélection du formulaire, un bouton « Saisir des données » ouvre la saisie (le menu du haut est un <div>, le bouton est un <button>)
+  const bSaisir = page.locator('button:has-text("Saisir des données"), [role=button]:has-text("Saisir des données")').last()
+  console.log('bouton « Saisir des données » :', await bSaisir.count())
+  if (await bSaisir.count()) { await bSaisir.click({ timeout: 5000 }).catch(e => console.log('clic bouton impossible', e.message)); await sleep(8000); await vis('après clic sur le bouton Saisir des données'); await shot('7b-saisie') }
   const formOuvert = async () => /Date de R|Photo CMR|N° de Tourn/i.test(await page.innerText('body').catch(() => ''))
   // Boutons visibles : libellé, aria, titre, icône (RIEN n'est cliqué ici)
   const btns = await page.evaluate(() => [...document.querySelectorAll('button,[role=button],a.v-btn')].filter(e => e.offsetParent).map((e, i) => ({ i, txt: (e.innerText || '').trim().slice(0, 40), aria: e.getAttribute('aria-label') || '', title: e.getAttribute('title') || '', cls: (e.className || '').toString().slice(0, 80), icon: (e.querySelector('i,svg,span[class*=mdi]')?.className?.baseVal ?? e.querySelector('i,svg,span[class*=mdi]')?.className ?? '').toString().slice(0, 60) })))
