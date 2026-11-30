@@ -29,7 +29,14 @@ try {
   const dd = page.locator('[role=combobox], select, input[placeholder], .select, [class*=select]').first()
   console.log('liste déroulante trouvée :', await dd.count()); await dd.click({ timeout: 4000 }).catch(e => console.log('clic liste impossible', e.message)); await sleep(2500)
   await vis('liste ouverte'); await shot('5-liste')
-  const fCmr = page.getByText(/04\s*-\s*Envoi CMR/i).first()
-  if (await fCmr.count()) { await fCmr.click().catch(() => {}); await sleep(7000); await shot('6-formulaire'); await vis('formulaire 04 - Envoi CMR ouvert') } else console.log('\n« 04 - Envoi CMR » non visible dans la liste')
+  const opt = page.locator('div,li,span').filter({ hasText: /^\s*04 - Envoi CMR\s*$/ }).last()
+  console.log('option 04 trouvée :', await opt.count())
+  await opt.click({ timeout: 5000 }).catch(e => console.log('clic option impossible', e.message)); await sleep(7000)
+  await vis('après clic sur 04 - Envoi CMR'); await shot('6-formulaire')
+  if (/Date de R|Photo CMR|N° de Tourn/i.test(await page.innerText('body').catch(() => ''))) console.log('\n>>> FORMULAIRE OUVERT')
+  else { // essai au clavier : saisie dans le champ puis Entrée
+    const inp = page.locator('input[placeholder="Sélectionner une valeur"]').first()
+    await inp.click().catch(() => {}); await inp.fill('04 - Envoi').catch(() => {}); await sleep(1500); await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter'); await sleep(7000)
+    await vis('après saisie clavier'); await shot('7-formulaire-clavier') }
 } catch (e) { console.log('ERREUR', e.message); await shot('erreur') }
 await b.close()
