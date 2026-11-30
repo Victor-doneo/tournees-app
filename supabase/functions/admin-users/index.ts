@@ -15,8 +15,8 @@ Deno.serve(async (req) => {
   try {
     const admin = createClient(Deno.env.get('SUPABASE_URL')!, (Deno.env.get('SB_SECRET_KEY') || Deno.env.get('SUPABASE_SERVICE_ROLE_KEY'))!)
     const token = (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '')
-    const { data: { user: caller } } = await admin.auth.getUser(token)
-    if (!caller) return json({ error: 'Non authentifié' }, 401)
+    const { data: { user: caller }, error: authErr } = await admin.auth.getUser(token)
+    if (!caller) return json({ error: 'Non authentifié' + (authErr ? ' (' + authErr.message + ')' : token ? '' : ' (jeton absent)') }, 401)
     const { data: me } = await admin.from('users').select('email, role, active, can_manage_carriers').eq('id', caller.id).maybeSingle()
     if (!me || me.active === false) return json({ error: 'Compte inactif' }, 403)
     const isAdmin = me.role === 'admin'
