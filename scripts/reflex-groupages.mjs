@@ -202,24 +202,29 @@ async function ensureForm() {
   if (!(await has())) await openSelection()
 }
 
-// Lignes de la fenêtre HFR115 : 7 cellules [Ligne, Article, VL, Libellé, Qté, Mqt, Val] ; la grille défile, on la parcourt entièrement
+// Lignes de la fenêtre HFR115 : 7 cellules [Ligne, Article, VL, Libellé, Qté, Mqt, Val].
+// La liste est virtuelle (seules ~20 lignes sont présentes dans la page) : on la fait défiler à la molette et on cumule les lignes vues.
 async function readLignes() {
   const out = new Map()
+  const lignesVisibles = () => [...document.querySelectorAll('.dgrid-row')].filter(r => r.offsetParent !== null && r.querySelectorAll('td.dgrid-cell').length === 7)
   const grab = () => page.evaluate(() => [...document.querySelectorAll('.dgrid-row')].filter(r => r.offsetParent !== null).map(r => [...r.querySelectorAll('td.dgrid-cell')]).filter(t => t.length === 7)
     .map(t => ({ ligne: t[0].innerText.trim(), article: t[1].innerText.trim(), libelle: t[3].innerText.trim(), mqt: !/unchecked/.test(t[5].innerHTML) && /checked/.test(t[5].innerHTML) })))
-  const step = () => page.evaluate(() => {
+  const centre = () => page.evaluate(() => { const row = [...document.querySelectorAll('.dgrid-row')].filter(r => r.offsetParent !== null && r.querySelectorAll('td.dgrid-cell').length === 7)[0]; if (!row) return null; const b = row.getBoundingClientRect(); return { x: Math.round(b.x + Math.min(b.width, 400) / 2), y: Math.round(b.y + b.height / 2) } })
+  const step = () => page.evaluate(() => { // secours : défilement par scrollTop
     const row = [...document.querySelectorAll('.dgrid-row')].filter(r => r.offsetParent !== null && r.querySelectorAll('td.dgrid-cell').length === 7)[0]
-    if (!row) return null
+    if (!row) return
     let el = row; while (el && !(el.classList && el.classList.contains('dgrid-scroller'))) el = el.parentElement
-    if (!el) return null
-    const before = el.scrollTop; el.scrollTop = before + Math.max(100, el.clientHeight - 40)
-    return { before, after: el.scrollTop }
+    if (el) el.scrollTop = el.scrollTop + Math.max(100, el.clientHeight - 40)
   })
-  for (let i = 0; i < 60; i++) {
+  let sansNouveau = 0
+  for (let i = 0; i < 200 && sansNouveau < 5; i++) {
+    const avant = out.size
     for (const l of await grab()) out.set(l.ligne + '|' + l.article, l)
-    const s = await step()
-    if (!s || s.after === s.before) break
-    await sleep(500)
+    sansNouveau = out.size === avant ? sansNouveau + 1 : 0
+    const c = await centre()
+    if (c) { await page.mouse.move(c.x, c.y); await page.mouse.wheel(0, 450) }
+    await step()
+    await sleep(450)
   }
   return [...out.values()]
 }
