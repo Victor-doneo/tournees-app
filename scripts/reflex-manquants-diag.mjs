@@ -1,9 +1,12 @@
 // Diagnostic REFLEX (lecture seule) : pour une réception donnée (référence = n° de groupage + JJMM), affiche les lignes de Réceptions
 // (dont la colonne « Manquants »), ouvre le détail avec Ctrl+L et montre comment les lignes « Mqt » cochées apparaissent.
-// Env : REFLEX_USER, REFLEX_PASSWORD, REC (référence réception à chercher). Ne modifie rien dans REFLEX.
+// Env : REFLEX_USER, REFLEX_PASSWORD + soit REC (référence réception exacte), soit GROUPAGE (n° de groupage) et DATE_CHARG (jj/mm/aaaa, date de chargement) :
+// dans ce cas le champ Date est rempli avec la date de chargement et la référence cherchée est « GROUPAGE* ». Ne modifie rien dans REFLEX.
 import { chromium } from 'playwright'
-const { REFLEX_USER, REFLEX_PASSWORD, REC, BROWSER_CHANNEL } = process.env
-for (const [k, v] of Object.entries({ REFLEX_USER, REFLEX_PASSWORD, REC })) if (!v) { console.log(`Variable manquante : ${k}`); process.exit(1) }
+const { REFLEX_USER, REFLEX_PASSWORD, REC, GROUPAGE, DATE_CHARG, BROWSER_CHANNEL } = process.env
+for (const [k, v] of Object.entries({ REFLEX_USER, REFLEX_PASSWORD })) if (!v) { console.log(`Variable manquante : ${k}`); process.exit(1) }
+if (!REC && !GROUPAGE) { console.log('Variable manquante : REC, ou GROUPAGE (+ DATE_CHARG)'); process.exit(1) }
+const KEY = GROUPAGE || REC
 
 // BROWSER_CHANNEL=chrome : utilise le Chrome installé sur le PC (évite de télécharger le navigateur de Playwright)
 const browser = await chromium.launch({ ...(BROWSER_CHANNEL ? { channel: BROWSER_CHANNEL } : {}), ...(process.env.HEADED ? { headless: false, slowMo: 150 } : {}) })
@@ -142,6 +145,38 @@ async function closeResults() {
 }
 
 
+// Liste les libellés et champs visibles de l'écran de sélection (pour repérer le champ Date)
+async function dumpForm(titre) {
+  const d = await page.evaluate(() => {
+    const vis = e => e.offsetParent !== null
+    const labs = [...document.querySelectorAll('div.a-outputtext')].filter(vis).map(e => ({ t: e.textContent.trim().slice(0, 40), x: Math.round(e.getBoundingClientRect().x), y: Math.round(e.getBoundingClientRect().y) })).filter(l => l.t)
+    const ins = [...document.querySelectorAll('input')].filter(vis).map(i => ({ id: i.id, x: Math.round(i.getBoundingClientRect().x), y: Math.round(i.getBoundingClientRect().y), v: i.value, ph: i.placeholder || '' }))
+    return { labs, ins }
+  })
+  console.log(`\n=== Écran de sélection (${titre}) ===`)
+  console.log('libellés :', JSON.stringify(d.labs.slice(0, 40)))
+  console.log('champs   :', JSON.stringify(d.ins.slice(0, 40)))
+}
+// Remplit le champ situé à droite du libellé « Date » (reprend le format jj/mm/aa ou jj/mm/aaaa déjà affiché)
+async function setDate(jjmmaaaa) {
+  const r = await page.evaluate(() => {
+    const vis = e => e.offsetParent !== null
+    const labs = [...document.querySelectorAll('div.a-outputtext')].filter(e => vis(e) && /^Date\b/i.test(e.textContent.trim()))
+    return labs.map(l => { const b = l.getBoundingClientRect(); const c = [...document.querySelectorAll('input')].filter(i => vis(i) && Math.abs(i.getBoundingClientRect().y - b.y) < 10 && i.getBoundingClientRect().x > b.x).sort((a, c) => a.getBoundingClientRect().x - c.getBoundingClientRect().x); return { label: l.textContent.trim(), ids: c.map(i => ({ id: i.id, v: i.value })) } })
+  })
+  console.log('Champs Date repérés :', JSON.stringify(r))
+  const first = r.find(x => x.ids.length)
+  if (!first) { console.log('Aucun champ Date trouvé : renseigne-le à la main dans une 2e passe'); return }
+  for (const f of first.ids.slice(0, 2)) { // « du » et « au » si deux champs
+    const cur = f.v || ''
+    const m = cur.match(/^(\d{2})\/(\d{2})\/(\d{2,4})$/)
+    const [j, mo, a] = jjmmaaaa.split('/')
+    const val = m && m[3].length === 2 ? `${j}/${mo}/${a.slice(-2)}` : jjmmaaaa
+    const inp = page.locator(`[id="${f.id}"]`)
+    await inp.click(); await inp.fill(''); await inp.type(val, { delay: 40 }); await inp.press('Tab')
+    console.log(`  champ ${f.id} : « ${cur} » -> « ${val} »`)
+  }
+}
 
 const dump = async titre => {
   const d = await page.evaluate(() => {
@@ -162,15 +197,18 @@ const dump = async titre => {
 try {
   await login()
   await openSelection()
-  await search(REC)
-  let cells = await readRows(REC)
-  for (let i = 0; i < 8 && !cells.length; i++) { await sleep(1500); cells = await readRows(REC) }
-  console.log(`Réception ${REC} : ${cells.length} ligne(s)`)
+  await dumpForm('avant')
+  if (GROUPAGE && DATE_CHARG) await setDate(DATE_CHARG)
+  await search(GROUPAGE ? KEY + '*' : KEY)
+  let cells = await readRows(KEY)
+  for (let i = 0; i < 8 && !cells.length; i++) { await sleep(1500); cells = await readRows(KEY) }
+  console.log(`Recherche ${GROUPAGE ? KEY + '*' + (DATE_CHARG ? ' au ' + DATE_CHARG : '') : KEY} : ${cells.length} ligne(s)`)
+  for (const c of cells.slice(0, 5)) console.log('  ligne :', JSON.stringify(c))
   await dump('Résultat de la recherche Référence réception')
   await shot('diag-1')
   if (!cells.length) { console.log('Aucune ligne : vérifie la référence'); process.exit(0) }
   // clic sur la ligne puis Ctrl+L
-  const row = page.locator('.dgrid-row', { hasText: REC }).filter({ visible: true }).first()
+  const row = page.locator('.dgrid-row', { hasText: KEY }).filter({ visible: true }).first()
   await row.click(); await sleep(800)
   await page.keyboard.press('Control+L'); await sleep(3500)
   await shot('diag-2')
