@@ -1,9 +1,10 @@
 // Exploration REFLEX (AUCUNE MODIFICATION) : ouvre le menu clic droit > Transporteur > « Date transporteur… » d'une réception,
 // relève les entrées de menu et le contenu de la fenêtre (libellés, champs, boutons), puis ferme sans rien enregistrer.
-// Env : REFLEX_USER, REFLEX_PASSWORD, GROUPAGE (n° de groupage), DATE_CHARG (jj/mm/aaaa, date de chargement) ; facultatif BROWSER_CHANNEL
+// Env : REFLEX_USER, REFLEX_PASSWORD + soit REC (n° de réception connu, recherche sans date), soit GROUPAGE et DATE_CHARG (jj/mm/aaaa) ; facultatif BROWSER_CHANNEL
 import { chromium } from 'playwright'
-const { REFLEX_USER, REFLEX_PASSWORD, GROUPAGE, DATE_CHARG, BROWSER_CHANNEL } = process.env
-for (const [k, v] of Object.entries({ REFLEX_USER, REFLEX_PASSWORD, GROUPAGE, DATE_CHARG })) if (!v) { console.log(`Variable manquante : ${k}`); process.exit(1) }
+const { REFLEX_USER, REFLEX_PASSWORD, GROUPAGE, DATE_CHARG, REC, BROWSER_CHANNEL } = process.env
+for (const [k, v] of Object.entries({ REFLEX_USER, REFLEX_PASSWORD })) if (!v) { console.log(`Variable manquante : ${k}`); process.exit(1) }
+if (!REC && !(GROUPAGE && DATE_CHARG)) { console.log('Variable manquante : REC (n° de réception, recherche sans date) ou GROUPAGE + DATE_CHARG'); process.exit(1) }
 
 // BROWSER_CHANNEL=chrome : utilise le Chrome installé sur le PC (évite de télécharger le navigateur de Playwright)
 const browser = await chromium.launch({ ...(BROWSER_CHANNEL ? { channel: BROWSER_CHANNEL } : {}), ...(process.env.HEADED ? { headless: false, slowMo: 150 } : {}) })
@@ -155,6 +156,7 @@ async function setDate(jjmmaaaa, endTime, finJJMMAAAA) {
     return [...document.querySelectorAll('input')].filter(i => vis(i) && Math.abs(i.getBoundingClientRect().y - b.y) < 10 && i.getBoundingClientRect().x > b.x).sort((a, c) => a.getBoundingClientRect().x - c.getBoundingClientRect().x).map(i => ({ id: i.id, v: i.value }))
   })
   if (!r || r.length < 4) { console.log('Champs « Date de réception » introuvables', JSON.stringify(r)); return }
+  if (jjmmaaaa == null) { for (const i of [0, 2]) { const inp = page.locator(`[id="${r[i].id}"]`); await inp.click(); await inp.fill(''); await inp.press('Tab') } console.log('  dates vidées'); return }
   const [j, mo, a] = jjmmaaaa.split('/')
   const val = process.env.DATE_FMT === 'long' ? jjmmaaaa : `${j}/${mo}/${a.slice(-2)}`
   const put = async (f, v) => { const inp = page.locator(`[id="${f.id}"]`); await inp.click(); await inp.fill(''); await inp.type(v, { delay: 40 }); await inp.press('Tab'); console.log(`  champ ${f.id} : « ${f.v} » -> « ${v} »`) }
@@ -193,13 +195,13 @@ const inspect = async titre => {
 try {
   await login()
   await openSelection()
-  await setDate(DATE_CHARG, undefined, plus(DATE_CHARG, 4))
-  await search(GROUPAGE + '*')
+  if (REC) { await setDate(null); await search(REC) } else { await setDate(DATE_CHARG, undefined, plus(DATE_CHARG, 4)); await search(GROUPAGE + '*') }
+  const KEY = REC || GROUPAGE
   let cells = []
-  for (let i = 0; i < 8 && !cells.length; i++) { cells = await readRows(GROUPAGE); if (!cells.length) await sleep(1500) }
-  console.log(`${GROUPAGE}* : ${cells.length} ligne(s)`)
+  for (let i = 0; i < 8 && !cells.length; i++) { cells = await readRows(KEY); if (!cells.length) await sleep(1500) }
+  console.log(`${REC || GROUPAGE + '*'} : ${cells.length} ligne(s)`)
   if (!cells.length) { console.log('Aucune ligne : rien à explorer'); process.exit(0) }
-  const ref = cells[0].find(x => x.startsWith(GROUPAGE) && /^\d{6,}$/.test(x))
+  const ref = REC || cells[0].find(x => x.startsWith(GROUPAGE) && /^\d{6,}$/.test(x))
   console.log('Réception utilisée :', ref)
   const row = page.locator('.dgrid-row', { hasText: ref }).filter({ visible: true }).first()
   await row.click(); await sleep(800)
