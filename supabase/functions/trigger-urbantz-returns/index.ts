@@ -11,7 +11,7 @@ const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors })
   try {
-    const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
+    const admin = createClient(Deno.env.get('SUPABASE_URL')!, (Deno.env.get('SB_SECRET_KEY') || Deno.env.get('SUPABASE_SERVICE_ROLE_KEY'))!)
     // Appel automatique (pg_cron) : secret partagé CRON_SECRET ; sinon utilisateur connecté et administrateur
     const cronSecret = Deno.env.get('CRON_SECRET')
     const isCron = !!cronSecret && req.headers.get('x-cron-secret') === cronSecret

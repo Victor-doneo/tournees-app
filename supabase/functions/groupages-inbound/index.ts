@@ -79,7 +79,7 @@ Deno.serve(async (req) => {
     const rows = [...m.values()].map(x => ({ ...x, poids: Math.round(x.poids * 100) / 100, source: 'mail', updated_at: new Date().toISOString() }))
     if (!rows.length) return json({ error: 'Aucune ligne lue', subject: b.subject }, 422)
 
-    const sb = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
+    const sb = createClient(Deno.env.get('SUPABASE_URL')!, (Deno.env.get('SB_SECRET_KEY') || Deno.env.get('SUPABASE_SERVICE_ROLE_KEY'))!)
     // upsert : seules transporteur et poids sont mises à jour, jamais heures ni CMR
     const { error } = await sb.from('groupages').upsert(rows, { onConflict: 'groupage,date_chargement' })
     if (error) return json({ error: error.message }, 500)

@@ -26,7 +26,7 @@ const TD = 'padding:6px 10px;border:1px solid #ddd;vertical-align:top'
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors })
   try {
-    const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
+    const admin = createClient(Deno.env.get('SUPABASE_URL')!, (Deno.env.get('SB_SECRET_KEY') || Deno.env.get('SUPABASE_SERVICE_ROLE_KEY'))!)
     const cronSecret = Deno.env.get('CRON_SECRET')
     const isCron = !!cronSecret && req.headers.get('x-cron-secret') === cronSecret
     if (!isCron) {

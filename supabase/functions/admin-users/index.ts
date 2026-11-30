@@ -13,7 +13,7 @@ const ROLES = ['admin', 'operator', 'partner', 'carrier']
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors })
   try {
-    const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
+    const admin = createClient(Deno.env.get('SUPABASE_URL')!, (Deno.env.get('SB_SECRET_KEY') || Deno.env.get('SUPABASE_SERVICE_ROLE_KEY'))!)
     const token = (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '')
     const { data: { user: caller } } = await admin.auth.getUser(token)
     if (!caller) return json({ error: 'Non authentifié' }, 401)

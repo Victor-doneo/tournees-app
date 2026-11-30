@@ -24,10 +24,10 @@ const pick = (o: any, keys: string[]) => { for (const k of keys) if (o?.[k]) ret
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors })
   try {
-    const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
+    const admin = createClient(Deno.env.get('SUPABASE_URL')!, (Deno.env.get('SB_SECRET_KEY') || Deno.env.get('SUPABASE_SERVICE_ROLE_KEY'))!)
     // Accès : appel avec la clé service (tâche planifiée) ou administrateur connecté
     const token = (req.headers.get('Authorization') || '').replace('Bearer ', '')
-    if (token !== Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')) {
+    if (token !== (Deno.env.get('SB_SECRET_KEY') || Deno.env.get('SUPABASE_SERVICE_ROLE_KEY'))) {
       const { data: u } = await admin.auth.getUser(token)
       const { data: p } = u?.user ? await admin.from('users').select('role').eq('id', u.user.id).single() : { data: null }
       if (p?.role !== 'admin') return json({ error: 'Accès non autorisé' }, 403)
