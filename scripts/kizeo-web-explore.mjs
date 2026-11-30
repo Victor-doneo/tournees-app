@@ -20,6 +20,11 @@ try {
   const f = async (re, v) => { for (const i of await page.locator('input:visible').all()) { const a = ((await i.getAttribute('name')) || '') + ((await i.getAttribute('id')) || '') + ((await i.getAttribute('type')) || '') + ((await i.getAttribute('placeholder')) || ''); if (re.test(a)) { await i.fill(v); return true } } return false }
   console.log('mdp', await f(/pass|mdp/i, KIZEO_PASSWORD), 'user', await f(/user|login|ident|mail|email/i, KIZEO_USER))
   await page.keyboard.press('Enter'); await sleep(6000); await shot('2-apres-connexion'); await dump('après connexion')
-  console.log('\nTexte visible :', (await page.innerText('body').catch(() => '')).replace(/\s+/g, ' ').slice(0, 1500))
+  // Étape 3 : fermer les pop-ups, ouvrir « Données », repérer le formulaire et un éventuel bouton de saisie (aucun clic de saisie)
+  for (const t of ['Ok', 'Me le rappeler plus tard']) await page.getByRole('button', { name: t }).first().click({ timeout: 2000 }).catch(() => {})
+  await page.getByRole('link', { name: 'Données' }).first().click().catch(e => console.log('clic Données impossible', e.message)); await sleep(5000); await shot('3-donnees'); await dump('Données')
+  console.log('\nTexte visible :', (await page.innerText('body').catch(() => '')).replace(/\s+/g, ' ').slice(0, 1800))
+  const link = page.getByText(/Envoi CMR/i).first()
+  if (await link.count()) { await link.click().catch(() => {}); await sleep(5000); await shot('4-formulaire'); await dump('Formulaire Envoi CMR'); console.log('\nTexte visible :', (await page.innerText('body').catch(() => '')).replace(/\s+/g, ' ').slice(0, 1800)) } else console.log('Formulaire « Envoi CMR » non trouvé dans la page Données')
 } catch (e) { console.log('ERREUR', e.message); await shot('erreur') }
 await b.close()
