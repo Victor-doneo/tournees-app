@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
 import { supabase } from './supabase'
-import { Link } from 'react-router-dom'
 import { Truck, Camera, Plus, Send, AlertTriangle } from 'lucide-react'
 import { CreateDefaillanceModal } from './Defaillances'
 
@@ -36,7 +35,6 @@ export default function Groupages() {
   const [urls, setUrls] = useState({})
   const [adding, setAdding] = useState(false)
   const [defRow, setDefRow] = useState(null) // groupage pour lequel on déclare une défaillance
-  const [defs, setDefs] = useState({}) // défaillances par groupage « n°|date »
   const [nw, setNw] = useState({ groupage: '', transporteur: '', date_chargement: today() })
 
   async function load() {
@@ -45,22 +43,11 @@ export default function Groupages() {
       .order('date_chargement', { ascending: false }).order('groupage')
     if (e) setError(`${e.message} (migration supabase_migration_groupages.sql lancée ?)`)
     setRows(data || []); setLoading(false)
-    loadDefs(data || [])
     const paths = (data || []).map(r => r.cmr_photo_path).filter(Boolean)
     if (paths.length) {
       const { data: s } = await supabase.storage.from(BUCKET).createSignedUrls(paths, 3600)
       setUrls(Object.fromEntries((s || []).filter(x => x.signedUrl).map(x => [x.path, x.signedUrl])))
     } else setUrls({})
-  }
-  // Défaillances rattachées aux groupages affichés (ignoré si la migration n'est pas lancée)
-  async function loadDefs(list) {
-    const gs = [...new Set(list.map(r => r.groupage))]
-    if (!gs.length) { setDefs({}); return }
-    const { data: d, error: e } = await supabase.from('defaillances').select('id, status, groupage, groupage_date').in('groupage', gs)
-    if (e) { setDefs({}); return }
-    const m = {}
-    for (const x of d || []) (m[`${x.groupage}|${x.groupage_date}`] ||= []).push(x)
-    setDefs(m)
   }
   useEffect(() => { load() }, [from, to]) // eslint-disable-line
 
@@ -128,13 +115,11 @@ export default function Groupages() {
         {defRow && (
           <CreateDefaillanceModal
             onClose={() => setDefRow(null)}
-            onCreated={() => { setDefRow(null); loadDefs(rows) }}
+            onCreated={() => setDefRow(null)}
             prefill={{
               type: (defRow.manquants_bp || []).length ? 'litige' : 'autre',
               processus: 'Réception',
               bp: defRow.manquants_bp || [],
-              groupage: defRow.groupage,
-              groupage_date: defRow.date_chargement,
               commentaire: `Groupage ${defRow.groupage}${defRow.numero_reception ? ` (réception ${defRow.numero_reception})` : ''}${defRow.transporteur ? ` — ${defRow.transporteur}` : ''}, chargement du ${fr(defRow.date_chargement)}.\n`,
             }}
           />
@@ -176,9 +161,6 @@ export default function Groupages() {
                     <td>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' }}>
                         <button type="button" className="btn btn-secondary" style={{ fontSize: 12, padding: '4px 10px' }} onClick={() => setDefRow(r)}><AlertTriangle size={13} /> Déclarer</button>
-                        {(defs[`${r.groupage}|${r.date_chargement}`] || []).map(x => (
-                          <Link key={x.id} to={`/admin/defaillances?open=${x.id}`} style={{ fontSize: 12 }}>{x.status === 'ouverte' ? 'Ouverte' : x.status === 'resolue' ? 'Résolue' : x.status === 'annulee' ? 'Annulée' : 'Clôturée'}</Link>
-                        ))}
                       </div>
                     </td>
                   </tr>
