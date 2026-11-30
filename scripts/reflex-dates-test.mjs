@@ -1,9 +1,21 @@
 // Test de la mise à jour « Dates transporteur » d'une réception (REFLEX).
 // Par défaut : AUCUN enregistrement (la fenêtre est remplie puis annulée). LIVE=1 : clique sur OK et ENREGISTRE.
-// Env : REFLEX_USER, REFLEX_PASSWORD, REC (n° de réception), ARRIVEE (hh:mm), PARTI (hh:mm) ; facultatif LIVE=1
+// Env : REFLEX_USER, REFLEX_PASSWORD, REC (n° de réception) ; ARRIVEE / PARTI (hh:mm) facultatifs : par défaut lues dans Superflash
+// (heure de présentation et fin de déchargement du groupage) ; facultatif LIVE=1
 import { chromium } from 'playwright'
-const { REFLEX_USER, REFLEX_PASSWORD, REC, ARRIVEE, PARTI, LIVE, BROWSER_CHANNEL } = process.env
-for (const [k, v] of Object.entries({ REFLEX_USER, REFLEX_PASSWORD, REC, ARRIVEE, PARTI })) if (!v) { console.log(`Variable manquante : ${k}`); process.exit(1) }
+import { createClient } from '@supabase/supabase-js'
+const { REFLEX_USER, REFLEX_PASSWORD, REC, LIVE, BROWSER_CHANNEL, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY } = process.env
+let { ARRIVEE, PARTI } = process.env
+for (const [k, v] of Object.entries({ REFLEX_USER, REFLEX_PASSWORD, REC })) if (!v) { console.log(`Variable manquante : ${k}`); process.exit(1) }
+// Heures de Superflash : présentation du camion et fin de déchargement du groupage dont le n° de réception est REC
+if (!ARRIVEE || !PARTI) {
+  const sb = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
+  const { data: gr, error } = await sb.from('groupages').select('groupage, date_chargement, heure_presentation, fin_dechargement').eq('numero_reception', REC).maybeSingle()
+  if (error || !gr) { console.log(`Groupage de la réception ${REC} introuvable dans Superflash`, error ? error.message : ''); process.exit(1) }
+  if (!gr.heure_presentation || !gr.fin_dechargement) { console.log(`Heures manquantes dans Superflash pour ${gr.groupage} : présentation ${gr.heure_presentation}, fin de déchargement ${gr.fin_dechargement}`); process.exit(1) }
+  ARRIVEE = ARRIVEE || String(gr.heure_presentation).slice(0, 5); PARTI = PARTI || String(gr.fin_dechargement).slice(0, 5)
+  console.log(`Superflash : groupage ${gr.groupage} (chargement ${gr.date_chargement}) : présentation ${ARRIVEE}, fin de déchargement ${PARTI}`)
+}
 
 // BROWSER_CHANNEL=chrome : utilise le Chrome installé sur le PC (évite de télécharger le navigateur de Playwright)
 const browser = await chromium.launch({ ...(BROWSER_CHANNEL ? { channel: BROWSER_CHANNEL } : {}), ...(process.env.HEADED ? { headless: false, slowMo: 150 } : {}) })
