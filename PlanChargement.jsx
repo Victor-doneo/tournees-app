@@ -5,7 +5,7 @@ import { LayoutGrid, Shuffle, Copy, RotateCcw, AlertTriangle, Send, Upload } fro
 import { DEFAULT_TEMPLATE, renderSubject } from './mailTemplate'
 import { matchRoundCode, QUAIS, fmtMin, parseHM, distanceKm, travelMinutes, generatePlan, shuffleQuais } from './chargementPlan'
 
-const ALL_SLOTS = Array.from({ length: 19 }, (_, i) => 330 + i * 30) // 05:30 -> 14:30
+const ALL_SLOTS = [310, 350, ...Array.from({ length: 19 }, (_, i) => 330 + i * 30)].sort((a, b) => a - b) // 05:10, 05:30, 05:50, puis toutes les 30 min jusqu'à 14:30
 const fmtDate = d => new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })
 
 export default function PlanChargement() {
