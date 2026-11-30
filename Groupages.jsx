@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
+import * as XLSX from 'xlsx'
 import { supabase } from './supabase'
-import { Truck, Camera, Plus, Send, AlertTriangle, RotateCcw, Trash2 } from 'lucide-react'
+import { Truck, Camera, Plus, Send, AlertTriangle, RotateCcw, Trash2, Download } from 'lucide-react'
 import { CreateDefaillanceModal } from './Defaillances'
 
 const BUCKET = 'cmr-photos'
@@ -105,6 +106,21 @@ export default function Groupages() {
     if (r.cmr_photo_path) await supabase.storage.from(BUCKET).remove([r.cmr_photo_path]).catch(() => {})
     setRows(rs => rs.filter(x => x.id !== r.id))
   }
+  // Export Excel des manquants de la période affichée : une ligne par BP manquant
+  function exporterManquants() {
+    const lignes = []
+    for (const r of rows) {
+      if (!r.manquants_nb) continue
+      const base = { 'Date de chargement': fr(r.date_chargement), 'Groupage': r.groupage, 'N° réception': r.numero_reception || '', 'Transporteur': r.transporteur || '', 'Colis attendus': r.colis_attendus ?? '', 'Manquants': r.manquants_nb }
+      if ((r.manquants_bp || []).length) for (const bp of r.manquants_bp) lignes.push({ ...base, 'BP manquant': bp })
+      else lignes.push({ ...base, 'BP manquant': '(à relever)' })
+    }
+    if (!lignes.length) { setError('Aucun manquant sur la période affichée'); return }
+    const ws = XLSX.utils.json_to_sheet(lignes)
+    ws['!cols'] = [{ wch: 18 }, { wch: 12 }, { wch: 16 }, { wch: 22 }, { wch: 14 }, { wch: 11 }, { wch: 20 }]
+    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Manquants')
+    XLSX.writeFile(wb, `manquants_${from}_${to}.xlsx`)
+  }
   async function reessayer(r, part) {
     await patch(r.id, part === 'reflex' ? { decl_reflex_statut: 'demande', decl_reflex_detail: null } : { decl_kizeo_statut: 'demande', decl_kizeo_detail: null })
   }
@@ -117,6 +133,7 @@ export default function Groupages() {
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
             <label style={{ fontSize: 13 }}>Du <input type="date" className="form-input" style={{ width: 'auto', display: 'inline-block' }} value={from} max={to} onChange={e => e.target.value && setFrom(e.target.value)} /></label>
             <label style={{ fontSize: 13 }}>au <input type="date" className="form-input" style={{ width: 'auto', display: 'inline-block' }} value={to} min={from} onChange={e => e.target.value && setTo(e.target.value)} /></label>
+            <button type="button" className="btn btn-secondary" onClick={exporterManquants} title="Exporte en Excel les manquants de la période affichée (un BP par ligne)"><Download size={14} /> Exporter les manquants</button>
             <button type="button" className="btn btn-secondary" onClick={() => setAdding(a => !a)}><Plus size={14} /> Ajouter</button>
           </div>
         </div>
