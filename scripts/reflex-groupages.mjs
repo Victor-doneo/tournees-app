@@ -248,6 +248,10 @@ async function traiter({ g, decl }) {
     console.log(`  ${g.groupage} : référence ${ref}, attendus ${attendus}, réceptionnés ${recus}, manquants ${manquants}`)
     const valide = !!(hit[ri + 9] || '').trim() // « Date validation réception » renseignée : les manquants sont définitifs
     const res = { ref, attendus, recus, manquants, valide, bp: [], dates: null }
+    if (decl && attendus > 0 && (recus === 0 || manquants >= attendus)) { // la réception n'a pas été faite dans REFLEX : on ne déclare rien
+      console.log(`  ${g.groupage} : déclaration bloquée (${manquants} manquant(s) sur ${attendus} attendus, ${recus} réceptionné(s))`)
+      return { error: `Réception non faite dans REFLEX (${manquants} manquant(s) sur ${attendus}) : déclaration bloquée`, ref, attendus }
+    }
     if (decl) {
       if (!g.heure_presentation || !g.fin_dechargement) throw new Error('Heure de présentation ou fin de déchargement manquante')
       // Écriture réelle dans REFLEX seulement si REFLEX_WRITE=1 dans le .env du serveur ; sinon la fenêtre est remplie puis annulée
@@ -274,8 +278,16 @@ async function traiter({ g, decl }) {
 // Met à jour « Dates transporteur » d'une réception : clic droit > Transporteur > Dates transporteur…
 // « Transporteur arrivé » = date du jour + heure de présentation ; « Transporteur parti » = date du jour + fin de déchargement.
 // La ligne « Passage à quai » n'est pas touchée. dry = true : on remplit puis on ANNULE (rien n'est enregistré).
+// Après un enregistrement réel, la fenêtre est rouverte et relue pour vérifier que REFLEX a bien pris les valeurs.
 const todayParis = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(new Date()) // aaaa-mm-jj
-async function majDates(ref, arrivee, parti, { dry }) {
+const lireDates = () => page.evaluate(() => [...document.querySelectorAll('input.dijitCheckBoxInput')].filter(i => i.offsetParent !== null).map(i => {
+  const w = i.closest('.a-checkbox') || i.parentElement; const lab = w && w.querySelector('.a-checkboxlabel'); const b = i.getBoundingClientRect()
+  const ins = [...document.querySelectorAll('input')].filter(x => x.offsetParent !== null && x.id && !x.classList.contains('dijitCheckBoxInput') && Math.abs(x.getBoundingClientRect().y - b.y) < 12 && x.getBoundingClientRect().x > b.x + 20 && x.getBoundingClientRect().x < 3000).sort((a, c) => a.getBoundingClientRect().x - c.getBoundingClientRect().x)
+  return { cbId: i.id, label: lab ? lab.innerText.trim() : '', checked: i.checked, champs: ins.map(x => ({ id: x.id, v: x.value })) }
+}))
+const fermerDates = async () => { const a = page.locator('button', { hasText: /^Annuler$/ }).filter({ visible: true }).last(); if (await a.count()) await a.click().catch(() => {}); await sleep(800) }
+// Ouvre la fenêtre « Dates transporteur » de la réception (la ligne doit être visible dans les résultats) et renvoie ses lignes
+async function ouvrirDates(ref) {
   const row = page.locator('.dgrid-row', { hasText: ref }).filter({ visible: true }).first()
   await row.click(); await sleep(800)
   await row.click({ button: 'right' }); await sleep(1500)
@@ -289,16 +301,14 @@ async function majDates(ref, arrivee, parti, { dry }) {
   await dt.click()
   for (let i = 0; i < 12; i++) { if (await page.getByText(/^HFRE13/).filter({ visible: true }).count()) break; await sleep(1000) }
   await sleep(1500)
-  const lire = () => page.evaluate(() => [...document.querySelectorAll('input.dijitCheckBoxInput')].filter(i => i.offsetParent !== null).map(i => {
-    const w = i.closest('.a-checkbox') || i.parentElement; const lab = w && w.querySelector('.a-checkboxlabel'); const b = i.getBoundingClientRect()
-    const ins = [...document.querySelectorAll('input')].filter(x => x.offsetParent !== null && x.id && !x.classList.contains('dijitCheckBoxInput') && Math.abs(x.getBoundingClientRect().y - b.y) < 12 && x.getBoundingClientRect().x > b.x + 20 && x.getBoundingClientRect().x < 3000).sort((a, c) => a.getBoundingClientRect().x - c.getBoundingClientRect().x)
-    return { cbId: i.id, label: lab ? lab.innerText.trim() : '', checked: i.checked, champs: ins.map(x => ({ id: x.id, v: x.value })) }
-  }))
-  let lignes = await lire()
-  for (let i = 0; i < 10 && lignes.length < 3; i++) { await sleep(1000); lignes = await lire() } // la fenêtre peut mettre quelques secondes à s'afficher
+  let lignes = await lireDates()
+  for (let i = 0; i < 10 && lignes.length < 3; i++) { await sleep(1000); lignes = await lireDates() } // la fenêtre peut mettre quelques secondes à s'afficher
+  return lignes
+}
+async function majDates(ref, arrivee, parti, { dry }) {
+  let lignes = await ouvrirDates(ref)
   const lA = lignes.find(l => /arriv/i.test(l.label)), lP = lignes.find(l => /parti/i.test(l.label))
-  const fermer = async () => { const a = page.locator('button', { hasText: /^Annuler$/ }).filter({ visible: true }).last(); if (await a.count()) await a.click().catch(() => {}); await sleep(800) }
-  if (!lA || !lP || lA.champs.length < 2 || lP.champs.length < 2) { await fermer(); throw new Error(`Lignes « Transporteur arrivé / parti » introuvables : ${JSON.stringify(lignes.map(l => l.label))}`) }
+  if (!lA || !lP || lA.champs.length < 2 || lP.champs.length < 2) { await fermerDates(); throw new Error(`Lignes « Transporteur arrivé / parti » introuvables : ${JSON.stringify(lignes.map(l => l.label))}`) }
   const avant = { arrivee: lA.champs.map(c => c.v).join(' '), parti: lP.champs.map(c => c.v).join(' ') }
   const [aa, mm, jj] = todayParis().split('-'); const jour = `${jj}/${mm}/${aa.slice(-2)}`
   const remplir = async (l, hhmm) => {
@@ -309,19 +319,26 @@ async function majDates(ref, arrivee, parti, { dry }) {
   }
   await remplir(lA, arrivee); await remplir(lP, parti)
   await sleep(500)
-  lignes = await lire()
-  const nA = lignes.find(l => /arriv/i.test(l.label)), nP = lignes.find(l => /parti/i.test(l.label))
-  const apres = { arrivee: nA.champs.map(c => c.v).join(' ') + (nA.checked ? ' [cochée]' : ' [NON cochée]'), parti: nP.champs.map(c => c.v).join(' ') + (nP.checked ? ' [cochée]' : ' [NON cochée]') }
   const hh = t => t.replace(/^0/, '')
-  const bon = nA.checked && nP.checked && nA.champs[0].v === jour && nP.champs[0].v === jour && hh(nA.champs[1].v).startsWith(hh(arrivee)) && hh(nP.champs[1].v).startsWith(hh(parti))
+  const conforme = ls => { const a = ls.find(l => /arriv/i.test(l.label)), p = ls.find(l => /parti/i.test(l.label)); return !!(a && p && a.checked && p.checked && a.champs[0].v === jour && p.champs[0].v === jour && hh(a.champs[1].v).startsWith(hh(arrivee)) && hh(p.champs[1].v).startsWith(hh(parti))) }
+  const resume = ls => { const a = ls.find(l => /arriv/i.test(l.label)), p = ls.find(l => /parti/i.test(l.label)); return { arrivee: a.champs.map(c => c.v).join(' ') + (a.checked ? ' [cochée]' : ' [NON cochée]'), parti: p.champs.map(c => c.v).join(' ') + (p.checked ? ' [cochée]' : ' [NON cochée]') } }
+  lignes = await lireDates()
+  const apres = resume(lignes)
   console.log(`  Dates transporteur ${ref} : avant ${JSON.stringify(avant)} -> après ${JSON.stringify(apres)}`)
-  if (!bon) { await fermer(); throw new Error(`Les champs REFLEX n'ont pas pris les valeurs attendues (${JSON.stringify(apres)})`) }
-  if (dry) { await fermer(); return { dry: true, avant, apres } }
+  if (!conforme(lignes)) { await fermerDates(); throw new Error(`Les champs REFLEX n'ont pas pris les valeurs attendues (${JSON.stringify(apres)})`) }
+  if (dry) { await fermerDates(); return { dry: true, avant, apres } }
   const ok = page.locator('button', { hasText: /^OK$/ }).filter({ visible: true }).last()
   await ok.dblclick(); await sleep(2500) // REFLEX : double clic nécessaire sur les boutons
   for (let i = 0; i < 8; i++) { if (!(await page.getByText(/^HFRE13/).filter({ visible: true }).count())) break; await sleep(1000) }
-  if (await page.getByText(/^HFRE13/).filter({ visible: true }).count()) { const t = await page.evaluate(() => [...document.querySelectorAll('.a-window-title, .dijitDialogTitle')].filter(e => e.offsetParent !== null).map(e => e.innerText.trim())); await fermer(); throw new Error(`La fenêtre Dates transporteur est restée ouverte après OK (fenêtres : ${JSON.stringify(t)})`) }
-  return { dry: false, avant, apres }
+  if (await page.getByText(/^HFRE13/).filter({ visible: true }).count()) { const t = await page.evaluate(() => [...document.querySelectorAll('.a-window-title, .dijitDialogTitle')].filter(e => e.offsetParent !== null).map(e => e.innerText.trim())); await fermerDates(); throw new Error(`La fenêtre Dates transporteur est restée ouverte après OK (fenêtres : ${JSON.stringify(t)})`) }
+  // Contrôle : on rouvre la fenêtre et on relit les valeurs enregistrées
+  const relu = await ouvrirDates(ref)
+  const verifie = conforme(relu) ? true : false
+  const relues = relu.length >= 3 ? resume(relu) : null
+  await fermerDates()
+  console.log(`  Relecture ${ref} : ${verifie ? 'valeurs confirmées' : 'VALEURS DIFFÉRENTES'} ${JSON.stringify(relues)}`)
+  if (!verifie) throw new Error(`Enregistrement non confirmé à la relecture (${JSON.stringify(relues)})`)
+  return { dry: false, avant, apres, verifie: true }
 }
 
 let crashed = null
@@ -336,7 +353,7 @@ try {
     try { r = await traiter(t) } catch (err) { r = { error: String(err.message || err).slice(0, 200) }; console.log(`  ${g.groupage} : erreur ${r.error}`) }
     const now = new Date().toISOString()
     if (r.error) {
-      if (decl) await sb.from('groupages').update({ decl_reflex_statut: 'erreur', decl_reflex_detail: r.error, decl_reflex_at: now }).eq('id', g.id)
+      if (decl) await sb.from('groupages').update({ decl_reflex_statut: 'erreur', decl_reflex_detail: r.error, decl_reflex_at: now, ...(r.ref ? { numero_reception: r.ref } : {}) }).eq('id', g.id)
       continue
     }
     const patch = { numero_reception: r.ref, colis_attendus: r.attendus }
@@ -348,7 +365,7 @@ try {
       const man = r.manquants > 0 ? `${r.manquants} manquant(s) : ${r.bp.join(', ')}` : 'Aucun manquant'
       if (r.dates && r.dates.dry) { patch.decl_reflex_statut = 'erreur'; patch.decl_reflex_detail = `Essai : dates REFLEX remplies mais NON enregistrées (écriture désactivée sur le serveur). ${man}` }
       else if (r.manquants > 0 && !r.bp.length) { patch.decl_reflex_statut = 'erreur'; patch.decl_reflex_detail = `${r.manquants} manquant(s) mais aucune ligne Mqt cochée trouvée` }
-      else { patch.decl_reflex_statut = 'fait'; patch.decl_reflex_detail = `${man}. Dates REFLEX mises à jour (arrivé ${String(g.heure_presentation).slice(0, 5)}, parti ${String(g.fin_dechargement).slice(0, 5)})` }
+      else { patch.decl_reflex_statut = 'fait'; patch.decl_reflex_detail = `${man}. Dates REFLEX mises à jour et vérifiées (arrivé ${String(g.heure_presentation).slice(0, 5)}, parti ${String(g.fin_dechargement).slice(0, 5)})` }
     }
     let { error } = await sb.from('groupages').update(patch).eq('id', g.id)
     if (error && /colis_attendus/.test(error.message)) { delete patch.colis_attendus; ({ error } = await sb.from('groupages').update(patch).eq('id', g.id)) }
