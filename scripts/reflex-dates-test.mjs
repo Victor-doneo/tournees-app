@@ -228,7 +228,7 @@ async function majDates(ref, arrivee, parti, { dry }) {
   if (!bon) { await fermer(); throw new Error(`Les champs REFLEX n'ont pas pris les valeurs attendues (${JSON.stringify(apres)})`) }
   if (dry) { await fermer(); return { dry: true, avant, apres } }
   const ok = page.locator('button', { hasText: /^OK$/ }).filter({ visible: true }).last()
-  await ok.click(); await sleep(2500)
+  await ok.dblclick(); await sleep(2500) // REFLEX : double clic nécessaire sur les boutons
   for (let i = 0; i < 8; i++) { if (!(await page.getByText(/^HFRE13/).filter({ visible: true }).count())) break; await sleep(1000) }
   if (await page.getByText(/^HFRE13/).filter({ visible: true }).count()) { const t = await page.evaluate(() => [...document.querySelectorAll('.a-window-title, .dijitDialogTitle')].filter(e => e.offsetParent !== null).map(e => e.innerText.trim())); await fermer(); throw new Error(`La fenêtre Dates transporteur est restée ouverte après OK (fenêtres : ${JSON.stringify(t)})`) }
   return { dry: false, avant, apres }
