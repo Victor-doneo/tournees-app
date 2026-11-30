@@ -201,10 +201,11 @@ async function majDates(ref, arrivee, parti, { dry }) {
   await sleep(1500)
   const lire = () => page.evaluate(() => [...document.querySelectorAll('input.dijitCheckBoxInput')].filter(i => i.offsetParent !== null).map(i => {
     const w = i.closest('.a-checkbox') || i.parentElement; const lab = w && w.querySelector('.a-checkboxlabel'); const b = i.getBoundingClientRect()
-    const ins = [...document.querySelectorAll('input')].filter(x => x.offsetParent !== null && x.id && !x.classList.contains('dijitCheckBoxInput') && Math.abs(x.getBoundingClientRect().y - b.y) < 12 && x.getBoundingClientRect().x > b.x + 20).sort((a, c) => a.getBoundingClientRect().x - c.getBoundingClientRect().x)
+    const ins = [...document.querySelectorAll('input')].filter(x => x.offsetParent !== null && x.id && !x.classList.contains('dijitCheckBoxInput') && Math.abs(x.getBoundingClientRect().y - b.y) < 12 && x.getBoundingClientRect().x > b.x + 20 && x.getBoundingClientRect().x < 3000).sort((a, c) => a.getBoundingClientRect().x - c.getBoundingClientRect().x)
     return { cbId: i.id, label: lab ? lab.innerText.trim() : '', checked: i.checked, champs: ins.map(x => ({ id: x.id, v: x.value })) }
   }))
   let lignes = await lire()
+  for (let i = 0; i < 10 && lignes.length < 3; i++) { await sleep(1000); lignes = await lire() } // la fenêtre peut mettre quelques secondes à s'afficher
   const lA = lignes.find(l => /arriv/i.test(l.label)), lP = lignes.find(l => /parti/i.test(l.label))
   const fermer = async () => { const a = page.locator('button', { hasText: /^Annuler$/ }).filter({ visible: true }).last(); if (await a.count()) await a.click().catch(() => {}); await sleep(800) }
   if (!lA || !lP || lA.champs.length < 2 || lP.champs.length < 2) { await fermer(); throw new Error(`Lignes « Transporteur arrivé / parti » introuvables : ${JSON.stringify(lignes.map(l => l.label))}`) }
