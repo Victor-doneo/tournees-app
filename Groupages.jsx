@@ -1,12 +1,16 @@
 import { useEffect, useState } from 'react'
 import { supabase } from './supabase'
-import { Truck, Camera, Plus } from 'lucide-react'
+import { Truck, Camera, Plus, Send } from 'lucide-react'
 
 const BUCKET = 'cmr-photos'
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(new Date())
 const addDays = (d, n) => { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10) }
 const fr = d => d.split('-').reverse().join('/')
 const hhmm = t => (t ? String(t).slice(0, 5) : '')
+const STATUT = { a_faire: ['À faire', '#6b7280'], demande: ['Demandée', '#b45309'], en_cours: ['En cours', '#1d4ed8'], fait: ['Fait', '#15803d'], erreur: ['Erreur', '#b91c1c'] }
+const Pill = ({ s, detail }) => { const [l, c] = STATUT[s] || STATUT.a_faire; return <span title={detail || ''} style={{ fontSize: 11, fontWeight: 600, color: c, border: `1px solid ${c}`, borderRadius: 10, padding: '1px 8px', whiteSpace: 'nowrap' }}>{l}</span> }
+// Champs à renseigner avant de pouvoir déclarer
+const manque = r => [!r.heure_presentation && 'heure de présentation', !r.fin_dechargement && 'fin de déchargement', !r.cmr_photo_path && 'photo CMR', !String(r.numero_plomb || '').trim() && 'n° de plomb', r.camion_plombe == null && 'camion plombé', r.plomb_identique == null && 'plomb identique'].filter(Boolean)
 
 // Réduit la photo (≈1600 px) avant envoi : les photos de téléphone font plusieurs Mo
 async function shrink(file) {
@@ -72,6 +76,18 @@ export default function Groupages() {
     setNw({ groupage: '', transporteur: '', date_chargement: nw.date_chargement }); setAdding(false); load()
   }
 
+  // Enregistre la demande de déclaration (REFLEX puis Kizeo) ; le traitement automatique la prend ensuite en charge
+  async function declarer(r) {
+    const m = manque(r)
+    if (m.length) { setError(`À renseigner avant de déclarer : ${m.join(', ')}`); return }
+    if (!window.confirm(`Déclarer le groupage ${r.groupage} (réception ${r.numero_reception}) dans REFLEX puis Kizeo ?`)) return
+    const { data: { user } } = await supabase.auth.getUser()
+    await patch(r.id, { decl_demandee_at: new Date().toISOString(), decl_demandee_par: user?.id || null, decl_reflex_statut: 'demande', decl_kizeo_statut: 'demande', decl_reflex_detail: null, decl_kizeo_detail: null })
+  }
+  async function reessayer(r, part) {
+    await patch(r.id, part === 'reflex' ? { decl_reflex_statut: 'demande', decl_reflex_detail: null } : { decl_kizeo_statut: 'demande', decl_kizeo_detail: null })
+  }
+
   return (
     <>
       <div className="page-header">
@@ -98,7 +114,7 @@ export default function Groupages() {
           : !rows.length ? <div className="card" style={{ padding: 24, textAlign: 'center', color: 'var(--gray-400)' }}>Aucun groupage sur la période</div>
           : (
             <div className="table-wrapper"><table>
-              <thead><tr><th>Chargement</th><th>Groupage</th><th>N° réception</th><th>Transporteur</th><th>Poids</th><th>Présentation camion</th><th>Fin déchargement</th><th>CMR</th></tr></thead>
+              <thead><tr><th>Chargement</th><th>Groupage</th><th>N° réception</th><th>Transporteur</th><th>Poids</th><th>Présentation camion</th><th>Fin déchargement</th><th>CMR</th><th>N° de plomb</th><th>Camion plombé</th><th>Plomb identique</th><th>Déclaration</th></tr></thead>
               <tbody>
                 {rows.map(r => (
                   <tr key={r.id}>
@@ -116,6 +132,19 @@ export default function Groupages() {
                           {busy === r.id ? 'Envoi…' : <><Camera size={13} /> {r.cmr_photo_path ? 'Remplacer' : 'Photo'}</>}
                           <input type="file" accept="image/*" capture="environment" style={{ display: 'none' }} disabled={busy === r.id} onChange={e => { upload(r, e.target.files?.[0]); e.target.value = '' }} />
                         </label>
+                      </div>
+                    </td>
+                    <td><input className="form-input" style={{ width: 130 }} defaultValue={r.numero_plomb || ''} onBlur={e => { const v = e.target.value.trim(); if (v !== (r.numero_plomb || '')) patch(r.id, { numero_plomb: v || null }) }} /></td>
+                    <td><select className="form-input" style={{ width: 'auto' }} value={r.camion_plombe == null ? '' : r.camion_plombe ? 'oui' : 'non'} onChange={e => patch(r.id, { camion_plombe: e.target.value === '' ? null : e.target.value === 'oui' })}><option value="">—</option><option value="oui">Oui</option><option value="non">Non</option></select></td>
+                    <td><select className="form-input" style={{ width: 'auto' }} value={r.plomb_identique == null ? '' : r.plomb_identique ? 'oui' : 'non'} onChange={e => patch(r.id, { plomb_identique: e.target.value === '' ? null : e.target.value === 'oui' })}><option value="">—</option><option value="oui">Oui</option><option value="non">Non</option></select></td>
+                    <td>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 150 }}>
+                        <div style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 12 }}>REFLEX <Pill s={r.decl_reflex_statut} detail={r.decl_reflex_detail} />{r.decl_reflex_statut === 'erreur' && <button type="button" className="btn btn-secondary" style={{ fontSize: 11, padding: '1px 6px' }} onClick={() => reessayer(r, 'reflex')}>Réessayer</button>}</div>
+                        <div style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 12 }}>Kizeo <Pill s={r.decl_kizeo_statut} detail={r.decl_kizeo_detail} />{r.decl_kizeo_statut === 'erreur' && <button type="button" className="btn btn-secondary" style={{ fontSize: 11, padding: '1px 6px' }} onClick={() => reessayer(r, 'kizeo')}>Réessayer</button>}</div>
+                        {r.decl_reflex_statut === 'a_faire' && r.decl_kizeo_statut === 'a_faire'
+                          ? <button type="button" className="btn btn-primary" style={{ fontSize: 12, padding: '4px 10px' }} onClick={() => declarer(r)} title={manque(r).length ? `À renseigner : ${manque(r).join(', ')}` : 'Déclarer dans REFLEX puis Kizeo'}><Send size={13} /> Déclarer</button>
+                          : null}
+                        {(r.decl_reflex_detail || r.decl_kizeo_detail) && <div style={{ fontSize: 11, color: 'var(--gray-500, #6b7280)' }}>{[r.decl_reflex_detail, r.decl_kizeo_detail].filter(Boolean).join(' · ')}</div>}
                       </div>
                     </td>
                   </tr>
