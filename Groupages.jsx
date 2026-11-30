@@ -58,7 +58,7 @@ export default function Groupages() {
     if (!file) return
     setBusy(r.id); setError('')
     const blob = await shrink(file)
-    const path = `${r.date_chargement}/${r.numero_reception}-${Date.now()}.jpg`
+    const path = `${r.date_chargement}/${r.groupage}-${Date.now()}.jpg`
     const { error: e } = await supabase.storage.from(BUCKET).upload(path, blob, { contentType: 'image/jpeg', upsert: false })
     if (e) { setError(`Photo non envoyée : ${e.message}`); setBusy(''); return }
     if (await patch(r.id, { cmr_photo_path: path })) {
@@ -80,7 +80,7 @@ export default function Groupages() {
   async function declarer(r) {
     const m = manque(r)
     if (m.length) { setError(`À renseigner avant de déclarer : ${m.join(', ')}`); return }
-    if (!window.confirm(`Déclarer le groupage ${r.groupage} (réception ${r.numero_reception}) dans REFLEX puis Kizeo ?`)) return
+    if (!window.confirm(`Déclarer le groupage ${r.groupage} dans REFLEX puis Kizeo ?`)) return
     const { data: { user } } = await supabase.auth.getUser()
     await patch(r.id, { decl_demandee_at: new Date().toISOString(), decl_demandee_par: user?.id || null, camion_plombe: true, plomb_identique: true, decl_reflex_statut: 'demande', decl_kizeo_statut: 'demande', decl_reflex_detail: null, decl_kizeo_detail: null })
   }
@@ -114,13 +114,13 @@ export default function Groupages() {
           : !rows.length ? <div className="card" style={{ padding: 24, textAlign: 'center', color: 'var(--gray-400)' }}>Aucun groupage sur la période</div>
           : (
             <div className="table-wrapper"><table>
-              <thead><tr><th>Chargement</th><th>Groupage</th><th>N° réception</th><th>Transporteur</th><th>Poids</th><th>Présentation camion</th><th>Fin déchargement</th><th>CMR</th><th>Déclaration</th></tr></thead>
+              <thead><tr><th>Chargement</th><th>Groupage</th><th>N° réception (REFLEX)</th><th>Transporteur</th><th>Poids</th><th>Présentation camion</th><th>Fin déchargement</th><th>CMR</th><th>Déclaration</th></tr></thead>
               <tbody>
                 {rows.map(r => (
                   <tr key={r.id}>
                     <td>{fr(r.date_chargement)}</td>
                     <td><b>{r.groupage}</b></td>
-                    <td style={{ fontFamily: 'monospace' }}>{r.numero_reception}</td>
+                    <td style={{ fontFamily: 'monospace' }}>{r.numero_reception || '—'}</td>
                     <td>{r.transporteur || '—'}</td>
                     <td>{r.poids != null ? String(r.poids).replace('.', ',') : '—'}</td>
                     <td><input type="time" className="form-input" style={{ width: 'auto' }} defaultValue={hhmm(r.heure_presentation)} onBlur={e => { if (e.target.value !== hhmm(r.heure_presentation)) patch(r.id, { heure_presentation: e.target.value || null }) }} /></td>
