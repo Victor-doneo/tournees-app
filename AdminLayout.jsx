@@ -4,7 +4,7 @@ import { useAuth } from './AuthContext'
 import { useDemandeNotifications } from './demandeNotifications'
 import { useUnrecognizedRounds } from './unrecognizedRounds'
 import {
-  LayoutDashboard, Truck, Upload, Users, Search, FileSearch, RotateCcw, LogOut, Menu, X, BookMarked, ClipboardList, Map, Activity, ShieldAlert, MailIcon, PackageX, ClipboardCheck, MessageSquarePlus, AlertTriangle, ListChecks, LayoutGrid, Bell
+  LayoutDashboard, Truck, Upload, Users, Search, FileSearch, RotateCcw, LogOut, Menu, X, BookMarked, ClipboardList, Map, Activity, MailIcon, PackageX, ClipboardCheck, MessageSquarePlus, AlertTriangle, ListChecks, LayoutGrid, Bell
 } from 'lucide-react'
 
 // Menu regroupé par section (le Dashboard est seul, en haut)
@@ -30,7 +30,6 @@ const navSections = [
       { to: '/admin/upload', label: 'Importer un PDF', icon: <Upload size={16} /> },
       { to: '/admin/preparation-tournees', label: 'Préparation des tournées', icon: <ClipboardList size={16} /> },
       { to: '/admin/plan-chargement', label: 'Plan de chargement', icon: <LayoutGrid size={16} /> },
-      { to: '/admin/groupages', label: 'Groupages', icon: <Truck size={16} /> },
       { to: '/admin/warehouse', label: 'Plan entrepôt', icon: <Map size={16} /> },
       { to: '/admin/anomalies-preparation', label: 'Anomalies préparation', icon: <PackageX size={16} /> },
       { to: '/admin/reprises', label: 'Reprises', icon: <RotateCcw size={16} /> },
@@ -42,9 +41,9 @@ const navSections = [
       { to: '/admin/checklist', label: 'Checklist', icon: <ListChecks size={16} /> },
       { to: '/admin/tours', label: 'Tournées', icon: <Truck size={16} /> },
       { to: '/admin/suivi-tournees', label: 'Suivi des tournées', icon: <Activity size={16} /> },
+      { to: '/admin/groupages', label: 'Suivi des groupages', icon: <Truck size={16} /> },
       { to: '/admin/colis-non-rapatries', label: 'Colis non rapatriés', icon: <PackageX size={16} /> },
       { to: '/admin/inventaire', label: 'Inventaire', icon: <ClipboardCheck size={16} /> },
-      { to: '/admin/anomalies-reception', label: 'Anomalies réception', icon: <ShieldAlert size={16} /> },
       { to: '/admin/search-tours', label: 'Recherche tournées', icon: <FileSearch size={16} /> },
       { to: '/admin/search-parcel', label: 'Recherche colis', icon: <Search size={16} /> },
     ],

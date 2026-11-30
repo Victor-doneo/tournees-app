@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { supabase } from './supabase'
-import { Truck, Camera, Plus, Send } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { Truck, Camera, Plus, Send, AlertTriangle } from 'lucide-react'
+import { CreateDefaillanceModal } from './Defaillances'
 
 const BUCKET = 'cmr-photos'
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(new Date())
@@ -33,6 +35,8 @@ export default function Groupages() {
   const [busy, setBusy] = useState('')
   const [urls, setUrls] = useState({})
   const [adding, setAdding] = useState(false)
+  const [defRow, setDefRow] = useState(null) // groupage pour lequel on déclare une défaillance
+  const [defs, setDefs] = useState({}) // défaillances par groupage « n°|date »
   const [nw, setNw] = useState({ groupage: '', transporteur: '', date_chargement: today() })
 
   async function load() {
@@ -41,11 +45,22 @@ export default function Groupages() {
       .order('date_chargement', { ascending: false }).order('groupage')
     if (e) setError(`${e.message} (migration supabase_migration_groupages.sql lancée ?)`)
     setRows(data || []); setLoading(false)
+    loadDefs(data || [])
     const paths = (data || []).map(r => r.cmr_photo_path).filter(Boolean)
     if (paths.length) {
       const { data: s } = await supabase.storage.from(BUCKET).createSignedUrls(paths, 3600)
       setUrls(Object.fromEntries((s || []).filter(x => x.signedUrl).map(x => [x.path, x.signedUrl])))
     } else setUrls({})
+  }
+  // Défaillances rattachées aux groupages affichés (ignoré si la migration n'est pas lancée)
+  async function loadDefs(list) {
+    const gs = [...new Set(list.map(r => r.groupage))]
+    if (!gs.length) { setDefs({}); return }
+    const { data: d, error: e } = await supabase.from('defaillances').select('id, status, groupage, groupage_date').in('groupage', gs)
+    if (e) { setDefs({}); return }
+    const m = {}
+    for (const x of d || []) (m[`${x.groupage}|${x.groupage_date}`] ||= []).push(x)
+    setDefs(m)
   }
   useEffect(() => { load() }, [from, to]) // eslint-disable-line
 
@@ -92,7 +107,7 @@ export default function Groupages() {
     <>
       <div className="page-header">
         <div className="flex items-center justify-between" style={{ gap: 12, flexWrap: 'wrap' }}>
-          <div><h2 className="page-title">Groupages</h2><p className="page-subtitle">Groupages reçus par mail chaque jour : heure de présentation du camion, fin de déchargement et photo de la CMR</p></div>
+          <div><h2 className="page-title">Suivi des groupages</h2><p className="page-subtitle">Groupages reçus par mail chaque jour : heure de présentation du camion, fin de déchargement et photo de la CMR</p></div>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
             <label style={{ fontSize: 13 }}>Du <input type="date" className="form-input" style={{ width: 'auto', display: 'inline-block' }} value={from} max={to} onChange={e => e.target.value && setFrom(e.target.value)} /></label>
             <label style={{ fontSize: 13 }}>au <input type="date" className="form-input" style={{ width: 'auto', display: 'inline-block' }} value={to} min={from} onChange={e => e.target.value && setTo(e.target.value)} /></label>
@@ -110,11 +125,25 @@ export default function Groupages() {
             <button className="btn btn-primary" type="submit">Enregistrer</button>
           </form>
         )}
+        {defRow && (
+          <CreateDefaillanceModal
+            onClose={() => setDefRow(null)}
+            onCreated={() => { setDefRow(null); loadDefs(rows) }}
+            prefill={{
+              type: (defRow.manquants_bp || []).length ? 'litige' : 'autre',
+              processus: 'Réception',
+              bp: defRow.manquants_bp || [],
+              groupage: defRow.groupage,
+              groupage_date: defRow.date_chargement,
+              commentaire: `Groupage ${defRow.groupage}${defRow.numero_reception ? ` (réception ${defRow.numero_reception})` : ''}${defRow.transporteur ? ` — ${defRow.transporteur}` : ''}, chargement du ${fr(defRow.date_chargement)}.\n`,
+            }}
+          />
+        )}
         {loading ? <div className="card" style={{ padding: 24, textAlign: 'center' }}>Chargement…</div>
           : !rows.length ? <div className="card" style={{ padding: 24, textAlign: 'center', color: 'var(--gray-400)' }}>Aucun groupage sur la période</div>
           : (
             <div className="table-wrapper"><table>
-              <thead><tr><th>Chargement</th><th>Groupage</th><th>N° réception (REFLEX)</th><th>Transporteur</th><th>Poids</th><th>Présentation camion</th><th>Fin déchargement</th><th>CMR</th><th>Déclaration</th></tr></thead>
+              <thead><tr><th>Chargement</th><th>Groupage</th><th>N° réception (REFLEX)</th><th>Transporteur</th><th>Poids</th><th>Présentation camion</th><th>Fin déchargement</th><th>CMR</th><th>Déclaration</th><th>Défaillance</th></tr></thead>
               <tbody>
                 {rows.map(r => (
                   <tr key={r.id}>
@@ -142,6 +171,14 @@ export default function Groupages() {
                           ? <button type="button" className="btn btn-primary" style={{ fontSize: 12, padding: '4px 10px' }} onClick={() => declarer(r)} title={manque(r).length ? `À renseigner : ${manque(r).join(', ')}` : 'Déclarer dans REFLEX puis Kizeo'}><Send size={13} /> Déclarer</button>
                           : null}
                         {(r.decl_reflex_detail || r.decl_kizeo_detail) && <div style={{ fontSize: 11, color: 'var(--gray-500, #6b7280)' }}>{[r.decl_reflex_detail, r.decl_kizeo_detail].filter(Boolean).join(' · ')}</div>}
+                      </div>
+                    </td>
+                    <td>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' }}>
+                        <button type="button" className="btn btn-secondary" style={{ fontSize: 12, padding: '4px 10px' }} onClick={() => setDefRow(r)}><AlertTriangle size={13} /> Déclarer</button>
+                        {(defs[`${r.groupage}|${r.date_chargement}`] || []).map(x => (
+                          <Link key={x.id} to={`/admin/defaillances?open=${x.id}`} style={{ fontSize: 12 }}>{x.status === 'ouverte' ? 'Ouverte' : x.status === 'resolue' ? 'Résolue' : x.status === 'annulee' ? 'Annulée' : 'Clôturée'}</Link>
+                        ))}
                       </div>
                     </td>
                   </tr>

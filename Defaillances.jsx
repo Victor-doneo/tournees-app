@@ -279,16 +279,17 @@ export default function Defaillances() {
 // ─────────────────────────────────────────────────────────────
 // Modale de création
 // ─────────────────────────────────────────────────────────────
-function CreateDefaillanceModal({ onClose, onCreated }) {
+// prefill (facultatif) : { type, processus, bp, commentaire, groupage, groupage_date } — utilisé depuis « Suivi des groupages »
+export function CreateDefaillanceModal({ onClose, onCreated, prefill }) {
   const { user } = useAuth()
-  const [type, setType] = useState('litige')
-  const [processus, setProcessus] = useState('')
+  const [type, setType] = useState(prefill?.type || 'litige')
+  const [processus, setProcessus] = useState(prefill?.processus || '')
   const [bpInput, setBpInput] = useState('')
-  const [bpList, setBpList] = useState([])
+  const [bpList, setBpList] = useState(prefill?.bp || [])
   const [zoneId, setZoneId] = useState(null)
   const [zoneLabel, setZoneLabel] = useState(null)
   const [showPlan, setShowPlan] = useState(false)
-  const [commentaire, setCommentaire] = useState('')
+  const [commentaire, setCommentaire] = useState(prefill?.commentaire || '')
   const [photos, setPhotos] = useState([]) // [{ file, preview }]
   const [saving, setSaving] = useState(false)
 
@@ -369,10 +370,11 @@ function CreateDefaillanceModal({ onClose, onCreated }) {
       photos: photoPaths,
       status: 'ouverte',
       created_by: user.id,
+      ...(prefill?.groupage ? { groupage: prefill.groupage, groupage_date: prefill.groupage_date || null } : {}),
     })
     setSaving(false)
     if (error) {
-      toast.error('Erreur : ' + error.message)
+      toast.error('Erreur : ' + error.message + (prefill?.groupage ? ' (migration supabase_migration_defaillances_groupage.sql lancée ?)' : ''))
       return
     }
     photos.forEach(p => URL.revokeObjectURL(p.preview))
@@ -660,6 +662,13 @@ function DefaillanceDetailModal({ defaillance, basePath, canValidate, canLinkToS
                 <span className="badge badge-purple"><MapPin size={11} /> {defaillance.zone_label || `Zone ${defaillance.zone_id}`}</span>
                 <button type="button" className="btn btn-ghost btn-sm" onClick={() => setShowPlan(true)}>Voir sur le plan</button>
               </div>
+            </div>
+          )}
+
+          {defaillance.groupage && (
+            <div>
+              <label className="form-label">Groupage</label>
+              <p style={{ fontSize: '14px', color: 'var(--gray-700)', marginTop: '4px' }}>{defaillance.groupage}{defaillance.groupage_date ? ` — chargement du ${defaillance.groupage_date.split('-').reverse().join('/')}` : ''}</p>
             </div>
           )}
 
