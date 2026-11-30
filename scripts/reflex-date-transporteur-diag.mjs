@@ -212,9 +212,9 @@ try {
   const tr = item(/^\s*Transporteur/i)
   if (!(await tr.count())) { console.log('Entrée « Transporteur » introuvable dans le menu : voir la liste ci-dessus'); process.exit(0) }
   await tr.hover().catch(() => {}); await sleep(1000)
-  if (!(await item(/Date transporteur/i).count())) { await tr.click().catch(() => {}); await sleep(1200) }
+  if (!(await item(/Dates? transporteur/i).count())) { await tr.click().catch(() => {}); await sleep(1200) }
   await shot('dt-2'); await inspect('Après survol/clic sur Transporteur')
-  const dt = item(/Date transporteur/i)
+  const dt = item(/Dates? transporteur/i)
   if (!(await dt.count())) { console.log('Entrée « Date transporteur… » introuvable : voir la liste ci-dessus'); await page.keyboard.press('Escape'); process.exit(0) }
   await dt.click(); await sleep(3000)
   await shot('dt-3'); await inspect('Fenêtre « Date transporteur »')
