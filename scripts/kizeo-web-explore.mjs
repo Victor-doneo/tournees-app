@@ -10,7 +10,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms))
 const shot = async n => { await page.screenshot({ path: `kizeo-shots/${n}.png` }).catch(() => {}) }
 const dump = async t => {
   console.log(`\n##### ${t} | ${page.url()}`)
-  const inputs = await page.evaluate(() => [...document.querySelectorAll('input,select,textarea,button,a')].filter(e => e.offsetParent).slice(0, 60).map(e => `${e.tagName.toLowerCase()} id=${e.id} name=${e.name || ''} type=${e.type || ''} txt=${(e.innerText || e.value || e.placeholder || '').trim().slice(0, 50)}`))
+  const inputs = await page.evaluate(() => [...document.querySelectorAll('input,select,textarea,button,a')].filter(e => e.offsetParent).slice(0, 60).map(e => `${e.tagName.toLowerCase()} id=${e.id} name=${e.name || ''} type=${e.type || ''} href=${e.getAttribute('href') || ''} txt=${(e.innerText || e.value || e.placeholder || '').trim().slice(0, 50)}`))
   console.log(inputs.join('\n'))
 }
 try {
@@ -22,8 +22,9 @@ try {
   await page.keyboard.press('Enter'); await sleep(6000); await shot('2-apres-connexion'); await dump('après connexion')
   // Étape 3 : fermer les pop-ups, ouvrir « Données », repérer le formulaire et un éventuel bouton de saisie (aucun clic de saisie)
   for (const t of ['Ok', 'Me le rappeler plus tard']) await page.getByRole('button', { name: t }).first().click({ timeout: 2000 }).catch(() => {})
-  await page.getByRole('link', { name: 'Données' }).first().click().catch(e => console.log('clic Données impossible', e.message)); await sleep(5000); await shot('3-donnees'); await dump('Données')
+  await page.evaluate(() => { const a = [...document.querySelectorAll('a')].find(x => /^Données$/.test(x.innerText.trim())); if (a) a.click() }); await sleep(7000); await shot('3-donnees'); await dump('Données')
   console.log('\nTexte visible :', (await page.innerText('body').catch(() => '')).replace(/\s+/g, ' ').slice(0, 1800))
+  for (const u of ['https://forms.kizeo.com/data', 'https://forms.kizeo.com/forms']) { await page.goto(u, { waitUntil: 'domcontentloaded' }).catch(() => {}); await sleep(4000); console.log('\\n>>', u, '->', page.url(), '|', (await page.innerText('body').catch(() => '')).replace(/\\s+/g, ' ').slice(0, 600)) }
   const link = page.getByText(/Envoi CMR/i).first()
   if (await link.count()) { await link.click().catch(() => {}); await sleep(5000); await shot('4-formulaire'); await dump('Formulaire Envoi CMR'); console.log('\nTexte visible :', (await page.innerText('body').catch(() => '')).replace(/\s+/g, ' ').slice(0, 1800)) } else console.log('Formulaire « Envoi CMR » non trouvé dans la page Données')
 } catch (e) { console.log('ERREUR', e.message); await shot('erreur') }
