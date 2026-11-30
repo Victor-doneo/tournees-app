@@ -20,12 +20,16 @@ try {
   const f = async (re, v) => { for (const i of await page.locator('input:visible').all()) { const a = ((await i.getAttribute('name')) || '') + ((await i.getAttribute('id')) || '') + ((await i.getAttribute('type')) || '') + ((await i.getAttribute('placeholder')) || ''); if (re.test(a)) { await i.fill(v); return true } } return false }
   console.log('mdp', await f(/pass|mdp/i, KIZEO_PASSWORD), 'user', await f(/user|login|ident|mail|email/i, KIZEO_USER))
   await page.keyboard.press('Enter'); await sleep(6000); await shot('2-apres-connexion'); await dump('après connexion')
-  // Étape 3 : fermer les pop-ups, ouvrir « Données », repérer le formulaire et un éventuel bouton de saisie (aucun clic de saisie)
+  // Étape 3 : pop-ups, puis « Saisir les données » > liste déroulante des formulaires > « 04 - Envoi CMR » (ouverture seulement, RIEN n'est rempli ni envoyé)
   for (const t of ['Ok', 'Me le rappeler plus tard']) await page.getByRole('button', { name: t }).first().click({ timeout: 2000 }).catch(() => {})
-  await page.evaluate(() => { const a = [...document.querySelectorAll('a')].find(x => /^Données$/.test(x.innerText.trim())); if (a) a.click() }); await sleep(7000); await shot('3-donnees'); await dump('Données')
-  console.log('\nTexte visible :', (await page.innerText('body').catch(() => '')).replace(/\s+/g, ' ').slice(0, 1800))
-  for (const u of ['https://forms.kizeo.com/data', 'https://forms.kizeo.com/forms']) { await page.goto(u, { waitUntil: 'domcontentloaded' }).catch(() => {}); await sleep(4000); console.log('\\n>>', u, '->', page.url(), '|', (await page.innerText('body').catch(() => '')).replace(/\\s+/g, ' ').slice(0, 600)) }
-  const link = page.getByText(/Envoi CMR/i).first()
-  if (await link.count()) { await link.click().catch(() => {}); await sleep(5000); await shot('4-formulaire'); await dump('Formulaire Envoi CMR'); console.log('\nTexte visible :', (await page.innerText('body').catch(() => '')).replace(/\s+/g, ' ').slice(0, 1800)) } else console.log('Formulaire « Envoi CMR » non trouvé dans la page Données')
+  await sleep(1000)
+  const sa = page.getByText(/Saisir/i).first()
+  console.log('« Saisir » trouvé :', await sa.count())
+  await sa.click({ timeout: 5000 }).catch(e => console.log('clic Saisir impossible', e.message)); await sleep(4000); await shot('3-saisir'); await dump('Saisir les données')
+  console.log('\nTexte visible :', (await page.innerText('body').catch(() => '')).replace(/\s+/g, ' ').slice(0, 1500))
+  const opts = await page.evaluate(() => [...document.querySelectorAll('select option,[role=option],li')].map(e => e.innerText.trim()).filter(Boolean).slice(0, 80))
+  console.log('\nOptions / éléments de liste :', JSON.stringify(opts))
+  const fCmr = page.getByText(/04\s*-\s*Envoi CMR/i).first()
+  if (await fCmr.count()) { await fCmr.click().catch(() => {}); await sleep(6000); await shot('4-formulaire'); await dump('Formulaire 04 - Envoi CMR'); console.log('\nTexte visible :', (await page.innerText('body').catch(() => '')).replace(/\s+/g, ' ').slice(0, 2500)) } else console.log('« 04 - Envoi CMR » non visible : liste déroulante à ouvrir')
 } catch (e) { console.log('ERREUR', e.message); await shot('erreur') }
 await b.close()
