@@ -1,0 +1,268 @@
+// Lecture REFLEX pour les groupages (LECTURE SEULE : rien n'est modifié dans REFLEX).
+//  1) retrouve le n° de réception (colonne « Référence » = groupage + JJMM) en cherchant « groupage* » avec la date de chargement ;
+//  2) pour les déclarations demandées (decl_reflex_statut = 'demande') : lit le nombre de manquants, et s'il y en a, ouvre les lignes (Ctrl+L)
+//     et relève les n° d'article (BP) dont la case Mqt est cochée.
+// Env : REFLEX_USER, REFLEX_PASSWORD, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY (clé secrète) ; facultatif BROWSER_CHANNEL
+import { chromium } from 'playwright'
+import { createClient } from '@supabase/supabase-js'
+const { REFLEX_USER, REFLEX_PASSWORD, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, BROWSER_CHANNEL } = process.env
+for (const [k, v] of Object.entries({ REFLEX_USER, REFLEX_PASSWORD, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY })) if (!v) { console.log(`Secret manquant : ${k} — étape ignorée`); process.exit(0) }
+const sb = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
+const fmtDate = d => d.split('-').reverse().join('/')
+const jjmm = d => d.slice(8, 10) + d.slice(5, 7)
+const iso = d => d.toISOString().slice(0, 10)
+
+// Travail à faire : déclarations demandées + groupages récents dont le n° de réception n'est pas encore connu (10 maximum par passage)
+const { data: demandes, error: e1 } = await sb.from('groupages').select('*').eq('decl_reflex_statut', 'demande').order('date_chargement')
+if (e1) { console.log('Lecture groupages impossible :', e1.message); process.exit(1) }
+const since = iso(new Date(Date.now() - 14 * 864e5))
+const { data: sans } = await sb.from('groupages').select('*').is('numero_reception', null).gte('date_chargement', since).order('date_chargement', { ascending: false }).limit(10)
+const ids = new Set((demandes || []).map(g => g.id))
+const todo = [...(demandes || []).map(g => ({ g, decl: true })), ...(sans || []).filter(g => !ids.has(g.id)).map(g => ({ g, decl: false }))]
+if (!todo.length) { console.log('Aucun groupage à traiter'); process.exit(0) }
+console.log(`${todo.length} groupage(s) à traiter (${(demandes || []).length} déclaration(s) demandée(s))`)
+
+// BROWSER_CHANNEL=chrome : utilise le Chrome installé sur le PC (évite de télécharger le navigateur de Playwright)
+const browser = await chromium.launch({ ...(BROWSER_CHANNEL ? { channel: BROWSER_CHANNEL } : {}), ...(process.env.HEADED ? { headless: false, slowMo: 150 } : {}) })
+const context = await browser.newContext({ locale: 'fr-FR', viewport: { width: 1600, height: 900 } })
+let page = await context.newPage()
+// Si REFLEX ouvre l'écran dans une nouvelle fenêtre, on bascule dessus
+context.on('page', async p => {
+  await p.waitForLoadState('domcontentloaded').catch(() => {})
+  console.log('  nouvelle fenêtre ouverte :', p.url())
+  page = p
+  // Si cette fenêtre se ferme (REFLEX en ouvre parfois une éphémère), on revient sur la dernière fenêtre encore ouverte
+  p.on('close', () => {
+    if (page !== p) return
+    const open = context.pages().filter(x => !x.isClosed())
+    if (open.length) { page = open[open.length - 1]; console.log('  fenêtre fermée : retour sur', page.url()) }
+  })
+})
+const shot = async n => page.screenshot({ path: `reflex-${n}.png`, fullPage: true }).catch(() => {})
+const sleep = ms => page.waitForTimeout(ms)
+
+async function login() {
+  await page.goto('https://ereflex.cchezvous.fr/reflex/env/production', { waitUntil: 'domcontentloaded' })
+  await page.locator('input[name=user]').fill(REFLEX_USER)
+  await page.locator('input[name=password]').fill(REFLEX_PASSWORD)
+  // La connexion demande un double clic sur la flèche verte, située juste à droite du champ du mot de passe
+  const box = await page.locator('input[name=password]').boundingBox()
+  for (const dx of [24, 18, 30, 12, 36]) {
+    await page.mouse.dblclick(box.x + box.width + dx, box.y + box.height / 2)
+    const gone = await page.waitForSelector('input[name=user]', { state: 'detached', timeout: 6000 }).then(() => true).catch(() => false)
+    if (gone) break
+  }
+  if (await page.locator('input[name=user]').count()) {
+    await page.locator('input[name=password]').press('Enter')
+    await page.waitForSelector('input[name=user]', { state: 'detached', timeout: 15000 }).catch(() => {})
+  }
+  if (await page.locator('input[name=user]').count()) throw new Error('Connexion REFLEX refusée (identifiants, adresse IP non autorisée ou flèche non trouvée)')
+  await sleep(6000)
+  console.log('Connecté à REFLEX')
+}
+
+// Ouvre « Réceptions » (menu principal -> onglet Réception -> Réceptions)
+async function openSelection() {
+  const label = { count: () => page.locator('div.a-outputtext', { hasText: /Référence\s+réception/ }).filter({ visible: true }).count() }
+  if (await label.count()) return
+  // Méthode 1 : zone de recherche de menu en haut à droite -> taper « Réception » puis cliquer sur l'entrée HFRE00
+  for (let attempt = 1; attempt <= 3 && !(await label.count()); attempt++) {
+    const box = await page.evaluate(() => { const c = [...document.querySelectorAll('input[type=text], input:not([type])')].filter(i => { const r = i.getBoundingClientRect(); return i.offsetParent !== null && r.y < 70 && r.x > window.innerWidth * 0.5 && r.width > 40 }).sort((a, b) => b.getBoundingClientRect().x - a.getBoundingClientRect().x)[0]; return c ? c.id || null : null })
+    if (!box) { console.log('  zone de recherche en haut à droite introuvable'); break }
+    const inp = page.locator(`[id="${box}"]`)
+    await inp.click().catch(() => {}); await inp.fill('').catch(() => {}); await inp.type('Réception', { delay: 80 }).catch(() => {})
+    await sleep(2500)
+    const hit = page.getByText(/HFRE00/).filter({ visible: true }).first()
+    if (await hit.count()) {
+      console.log(`  recherche menu : entrée trouvée (tentative ${attempt})`)
+      await hit.dblclick().catch(() => {})
+      for (let i = 0; i < 25 && !(await label.count()); i++) await sleep(1000)
+      if (await label.count()) { await sleep(500); return }
+      await hit.click().catch(() => {}); await sleep(3000)
+      if (await label.count()) { await sleep(500); return }
+    } else {
+      console.log('  recherche menu : aucune entrée HFRE00 ; textes proposés :', JSON.stringify(await page.evaluate(() => [...document.querySelectorAll('.dijitMenuItem, .dijitReset[role=option], [role=option], li')].filter(e => e.offsetParent !== null).map(e => e.textContent.trim().slice(0, 50)).slice(0, 12))))
+      await shot(`recherche-menu-${attempt}`)
+    }
+  }
+  if (await label.count()) return
+  const treeItem = () => page.locator('.dijitTreeLabel', { hasText: /^Réceptions$/ }).filter({ visible: true }).first()
+  for (let attempt = 1; attempt <= 4; attempt++) {
+    if (!(await treeItem().count())) {
+      // Icône du menu principal (chariot bleu, en haut à gauche) : on la cherche dans la page, sinon position fixe
+      const cands = await page.evaluate(() => [...document.querySelectorAll('button, [role=button], .dijitButton, img, span, div')].filter(e => { const r = e.getBoundingClientRect(); return e.offsetParent !== null && r.y < 40 && r.x < 70 && r.width > 8 && r.width < 70 && r.height > 8 && r.height < 40 }).map(e => { const r = e.getBoundingClientRect(); return { tag: e.tagName, cls: String(e.className).slice(0, 60), x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) } }))
+      if (attempt === 1) console.log('  éléments en haut à gauche :', JSON.stringify(cands.slice(0, 8)))
+      const pick = cands.find(c => c.tag === 'BUTTON') || cands.find(c => /button/i.test(c.cls)) || cands[0]
+      if (pick) await page.mouse.dblclick(pick.x, pick.y); else await page.mouse.dblclick(27, 18) // REFLEX : double clic nécessaire partout
+      await sleep(2000)
+      const acc = page.locator('.dijitAccordionText', { hasText: /^Réception$/ }).filter({ visible: true }).first()
+      if (await acc.count()) { await acc.dblclick().catch(() => {}); await sleep(1500) }
+    }
+    const items = page.locator('.dijitTreeLabel', { hasText: /^Réceptions$/ }).filter({ visible: true })
+    const n = await items.count()
+    for (let k = 0; k < n && !(await label.count()); k++) {
+      const it = items.nth(k)
+      const b = await it.boundingBox().catch(() => null)
+      if (!b) continue
+      console.log(`  élément « Réceptions » #${k} à (${Math.round(b.x)}, ${Math.round(b.y)}), tentative ${attempt}`)
+      await it.scrollIntoViewIfNeeded().catch(() => {})
+      const row = it.locator('xpath=ancestor-or-self::*[contains(@class,"dijitTreeRow")][1]')
+      const target = (await row.count()) ? row : it
+      const mode = attempt % 4
+      if (mode === 1) await target.dblclick({ delay: 120 }).catch(() => {})
+      else if (mode === 2) { await it.click().catch(() => {}); await sleep(400); await page.keyboard.press('Enter') }
+      else if (mode === 3) await it.dblclick({ delay: 200 }).catch(() => {})
+      else { await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await page.mouse.down(); await sleep(80); await page.mouse.up(); await sleep(120); await page.mouse.down(); await sleep(80); await page.mouse.up() }
+      for (let i = 0; i < 25 && !(await label.count()); i++) await sleep(1000) // le réseau peut être lent
+      if (await label.count()) { await sleep(500); return }
+      await shot(`menu-${attempt}-${k}`)
+    }
+    console.log(`  ouverture de Réceptions : tentative ${attempt} sans résultat`)
+  }
+  await shot('menu')
+  console.log('  textes visibles :', JSON.stringify(await page.evaluate(() => [...document.querySelectorAll('.dijitTreeLabel, .dijitAccordionText, .dijitMenuItemLabel')].filter(e => e.offsetParent !== null).map(e => e.textContent.trim()).slice(0, 25))))
+  throw new Error("Écran « Sélection des réceptions » introuvable")
+}
+
+// Saisit la référence dans le champ situé sur la même ligne que le libellé « Référence réception »
+async function search(bp) {
+  const id = await page.evaluate(() => {
+    const vis = e => e.offsetParent !== null
+    const labs = [...document.querySelectorAll('div.a-outputtext')].filter(e => vis(e) && e.textContent.trim() === 'Référence réception')
+    const lab = labs[labs.length - 1]; const ly = lab.getBoundingClientRect().y
+    const cand = [...document.querySelectorAll('input')].filter(i => vis(i) && Math.abs(i.getBoundingClientRect().y - ly) < 10 && i.getBoundingClientRect().x > lab.getBoundingClientRect().x)
+    return cand.length ? cand[0].id : null
+  })
+  if (!id) throw new Error('Champ Référence réception introuvable')
+  const input = page.locator(`[id="${id}"]`)
+  await input.click(); await input.fill(''); await input.type(bp)
+  const ok = page.locator('button.a-default-button', { hasText: /^OK$/ }).filter({ visible: true }).last()
+  await ok.dblclick()
+  await sleep(3500)
+}
+
+// Lecture des lignes du tableau (dgrid) : jour, date, ate, code motif, quai, réception, référence...
+async function readRows(bp) {
+  return page.evaluate(bp => [...document.querySelectorAll('.dgrid-row')].filter(r => r.offsetParent !== null).map(r => [...r.querySelectorAll('td.dgrid-cell')].map(c => c.innerText.trim().replace(/\s+/g, ' '))).filter(c => c.some(x => x === bp || x.includes(bp))), bp)
+}
+
+async function closeResults() {
+  try {
+    const q = page.locator('button', { hasText: /^Quitter$/ }).filter({ visible: true }).last()
+    if (await q.count()) { await q.click().catch(() => {}); await sleep(800) }
+  } catch (e) {
+    // Page fermée : on reprend sur une fenêtre ouverte, sinon on arrête proprement (navigateur fermé)
+    const open = context.pages().filter(x => !x.isClosed())
+    if (!open.length) throw new Error('Navigateur fermé pendant l\'exécution (ne pas fermer la fenêtre REFLEX)')
+    page = open[open.length - 1]
+  }
+}
+
+
+
+// « Date de réception » : 4 champs [date début, heure début, date fin, heure fin]. On remplit les deux dates avec la date de chargement
+// (format jj/mm/aa comme l'affichage de REFLEX ; DATE_FMT=long pour jj/mm/aaaa) ; END_TIME=23:59:59 pour élargir l'heure de fin.
+async function setDate(jjmmaaaa, endTime) {
+  const r = await page.evaluate(() => {
+    const vis = e => e.offsetParent !== null
+    const lab = [...document.querySelectorAll('div.a-outputtext')].filter(e => vis(e) && /^Date de réception/i.test(e.textContent.trim()))[0]
+    if (!lab) return null
+    const b = lab.getBoundingClientRect()
+    return [...document.querySelectorAll('input')].filter(i => vis(i) && Math.abs(i.getBoundingClientRect().y - b.y) < 10 && i.getBoundingClientRect().x > b.x).sort((a, c) => a.getBoundingClientRect().x - c.getBoundingClientRect().x).map(i => ({ id: i.id, v: i.value }))
+  })
+  if (!r || r.length < 4) { console.log('Champs « Date de réception » introuvables', JSON.stringify(r)); return }
+  const [j, mo, a] = jjmmaaaa.split('/')
+  const val = process.env.DATE_FMT === 'long' ? jjmmaaaa : `${j}/${mo}/${a.slice(-2)}`
+  const put = async (f, v) => { const inp = page.locator(`[id="${f.id}"]`); await inp.click(); await inp.fill(''); await inp.type(v, { delay: 40 }); await inp.press('Tab'); console.log(`  champ ${f.id} : « ${f.v} » -> « ${v} »`) }
+  await put(r[0], val); await put(r[2], val)
+  if (endTime) await put(r[3], endTime)
+}
+
+// Ferme les fenêtres ouvertes par Ctrl+L (HFR115) et par la recherche (HFRE01) pour revenir à l'écran de sélection
+async function backToSelection() {
+  for (let i = 0; i < 5; i++) {
+    const titles = await page.evaluate(() => [...document.querySelectorAll('.a-window-title, .dijitDialogTitle, [class*=title]')].filter(e => e.offsetParent !== null).map(e => e.innerText.trim()))
+    if (!titles.some(t => /^(HFR115|HFRE01)/.test(t))) return
+    await closeResults()
+  }
+}
+
+// Lignes de la fenêtre HFR115 : 7 cellules [Ligne, Article, VL, Libellé, Qté, Mqt, Val] ; la grille défile, on la parcourt entièrement
+async function readLignes() {
+  const out = new Map()
+  const grab = () => page.evaluate(() => [...document.querySelectorAll('.dgrid-row')].filter(r => r.offsetParent !== null).map(r => [...r.querySelectorAll('td.dgrid-cell')]).filter(t => t.length === 7)
+    .map(t => ({ ligne: t[0].innerText.trim(), article: t[1].innerText.trim(), libelle: t[3].innerText.trim(), mqt: !/unchecked/.test(t[5].innerHTML) && /checked/.test(t[5].innerHTML) })))
+  const step = () => page.evaluate(() => {
+    const row = [...document.querySelectorAll('.dgrid-row')].filter(r => r.offsetParent !== null && r.querySelectorAll('td.dgrid-cell').length === 7)[0]
+    if (!row) return null
+    let el = row; while (el && !(el.classList && el.classList.contains('dgrid-scroller'))) el = el.parentElement
+    if (!el) return null
+    const before = el.scrollTop; el.scrollTop = before + Math.max(100, el.clientHeight - 40)
+    return { before, after: el.scrollTop }
+  })
+  for (let i = 0; i < 60; i++) {
+    for (const l of await grab()) out.set(l.ligne + '|' + l.article, l)
+    const s = await step()
+    if (!s || s.after === s.before) break
+    await sleep(500)
+  }
+  return [...out.values()]
+}
+
+async function traiter({ g, decl }) {
+  await backToSelection()
+  await setDate(fmtDate(g.date_chargement))
+  await search(g.groupage + '*')
+  let rows = []
+  for (let i = 0; i < 8 && !rows.length; i++) { rows = await readRows(g.groupage); if (!rows.length) await sleep(1500) }
+  const want = g.groupage + jjmm(g.date_chargement)
+  const hit = rows.find(c => c.includes(want)) || rows.find(c => c.some(x => x.startsWith(g.groupage) && /^\d{6,}$/.test(x)))
+  if (!hit) return { error: `Réception introuvable dans REFLEX (${g.groupage}* le ${fmtDate(g.date_chargement)})` }
+  const ri = hit.findIndex(x => x === want || (x.startsWith(g.groupage) && /^\d{6,}$/.test(x)))
+  const ref = hit[ri]
+  const attendus = parseInt(hit[ri + 1]) || 0, recus = parseInt(hit[ri + 2]) || 0, manquants = parseInt(hit[ri + 3]) || 0
+  console.log(`  ${g.groupage} : référence ${ref}, attendus ${attendus}, réceptionnés ${recus}, manquants ${manquants}`)
+  const res = { ref, attendus, recus, manquants, bp: [] }
+  if (decl && manquants > 0) {
+    await page.locator('.dgrid-row', { hasText: ref }).filter({ visible: true }).first().click(); await sleep(800)
+    await page.keyboard.press('Control+L')
+    for (let i = 0; i < 12; i++) { if (await page.getByText(/^HFR115/).filter({ visible: true }).count()) break; await sleep(1000) }
+    await sleep(2500)
+    const lignes = await readLignes()
+    res.bp = [...new Set(lignes.filter(l => l.mqt).map(l => l.article))]
+    console.log(`  ${g.groupage} : ${lignes.length} ligne(s) lue(s), ${res.bp.length} avec Mqt coché : ${res.bp.join(', ')}`)
+  }
+  return res
+}
+
+let crashed = null
+try {
+  await login()
+  await openSelection()
+  for (const t of todo) {
+    const { g, decl } = t
+    if (decl) await sb.from('groupages').update({ decl_reflex_statut: 'en_cours' }).eq('id', g.id)
+    let r
+    try { r = await traiter(t) } catch (err) { r = { error: String(err.message || err).slice(0, 200) }; console.log(`  ${g.groupage} : erreur ${r.error}`) }
+    const now = new Date().toISOString()
+    if (r.error) {
+      if (decl) await sb.from('groupages').update({ decl_reflex_statut: 'erreur', decl_reflex_detail: r.error, decl_reflex_at: now }).eq('id', g.id)
+      continue
+    }
+    const patch = { numero_reception: r.ref }
+    if (decl) {
+      patch.manquants_nb = r.manquants
+      patch.manquants_bp = r.manquants > 0 ? r.bp : []
+      patch.decl_reflex_at = now
+      if (r.manquants > 0 && !r.bp.length) { patch.decl_reflex_statut = 'erreur'; patch.decl_reflex_detail = `${r.manquants} manquant(s) mais aucune ligne Mqt cochée trouvée` }
+      else { patch.decl_reflex_statut = 'fait'; patch.decl_reflex_detail = r.manquants > 0 ? `${r.manquants} manquant(s) : ${r.bp.join(', ')}` : 'Aucun manquant' }
+    }
+    const { error } = await sb.from('groupages').update(patch).eq('id', g.id)
+    if (error) console.log(`  ${g.groupage} : écriture impossible (${error.message})`)
+  }
+} catch (err) {
+  crashed = err
+  console.log('Erreur :', err.message)
+  for (const { g, decl } of todo) if (decl) await sb.from('groupages').update({ decl_reflex_statut: 'erreur', decl_reflex_detail: `REFLEX : ${String(err.message).slice(0, 150)}`, decl_reflex_at: new Date().toISOString() }).eq('id', g.id).eq('decl_reflex_statut', 'en_cours')
+} finally { await browser.close().catch(() => {}) }
+process.exit(crashed ? 1 : 0)

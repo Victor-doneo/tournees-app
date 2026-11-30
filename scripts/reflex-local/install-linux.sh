@@ -64,6 +64,16 @@ curl -fsSL https://raw.githubusercontent.com/Victor-doneo/tournees-app/main/scri
 node --env-file=.env reflex-receptions.mjs
 RUN
 chmod +x "$DIR/run-reflex.sh"; chown "$USER_SVC":"$USER_SVC" "$DIR/run-reflex.sh"
+# Groupages : n° de réception et manquants lus dans REFLEX (lecture seule), même verrou que le script ci-dessus (un seul navigateur à la fois)
+cat > "$DIR/run-groupages.sh" <<'RUN2'
+#!/usr/bin/env bash
+cd /opt/superflash-reflex
+exec 9>.lock; flock -n 9 || { echo "$(date '+%F %T') déjà en cours"; exit 0; }
+echo "=== groupages $(date '+%F %T') ==="
+curl -fsSL https://raw.githubusercontent.com/Victor-doneo/tournees-app/main/scripts/reflex-groupages.mjs -o reflex-groupages.mjs || echo "téléchargement du script impossible : version précédente utilisée"
+node --env-file=.env reflex-groupages.mjs
+RUN2
+chmod +x "$DIR/run-groupages.sh"; chown "$USER_SVC":"$USER_SVC" "$DIR/run-groupages.sh"
 touch /var/log/superflash-reflex.log; chown "$USER_SVC":"$USER_SVC" /var/log/superflash-reflex.log
 
 # Toutes les 5 min de 7h à 20h (heure de Paris), du lundi au samedi : le script s'arrête aussitôt s'il n'y a rien à traiter,
@@ -71,6 +81,7 @@ touch /var/log/superflash-reflex.log; chown "$USER_SVC":"$USER_SVC" /var/log/sup
 cat > /etc/cron.d/superflash-reflex <<CRON
 SHELL=/bin/bash
 */5 7-19 * * 1-6 $USER_SVC $DIR/run-reflex.sh >> /var/log/superflash-reflex.log 2>&1
+*/3 7-19 * * 1-6 $USER_SVC $DIR/run-groupages.sh >> /var/log/superflash-reflex.log 2>&1
 CRON
 chmod 644 /etc/cron.d/superflash-reflex
 cat > /etc/logrotate.d/superflash-reflex <<LR
