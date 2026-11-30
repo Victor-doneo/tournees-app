@@ -5,6 +5,7 @@
 // Env : REFLEX_USER, REFLEX_PASSWORD, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY (clé secrète) ; facultatif BROWSER_CHANNEL
 import { chromium } from 'playwright'
 import { createClient } from '@supabase/supabase-js'
+import fs from 'node:fs'
 const { REFLEX_USER, REFLEX_PASSWORD, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, BROWSER_CHANNEL } = process.env
 for (const [k, v] of Object.entries({ REFLEX_USER, REFLEX_PASSWORD, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY })) if (!v) { console.log(`Secret manquant : ${k} — étape ignorée`); process.exit(0) }
 const sb = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
@@ -18,11 +19,17 @@ if (e1) { console.log('Lecture groupages impossible :', e1.message); process.exi
 const since = iso(new Date(Date.now() - 14 * 864e5))
 const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(new Date()) // la réception n'existe dans REFLEX qu'à partir du jour de chargement
 const since4 = iso(new Date(Date.now() - 4 * 864e5))
-const qSans = cols => sb.from('groupages').select('*').or(`numero_reception.is.null,${cols}and(manquants_nb.is.null,date_chargement.gte.${since4})`).gte('date_chargement', since).lte('date_chargement', today).order('date_chargement', { ascending: false }).limit(10)
+const qSans = cols => sb.from('groupages').select('*').or(`numero_reception.is.null,${cols}and(manquants_nb.is.null,date_chargement.gte.${since4})`).gte('date_chargement', since).lte('date_chargement', today).order('date_chargement', { ascending: false }).limit(40)
 let { data: sans, error: e2 } = await qSans('colis_attendus.is.null,')
 if (e2) { console.log('colonne colis_attendus absente (migration supabase_migration_groupages_colis.sql à lancer) :', e2.message); ({ data: sans } = await qSans('')) }
+// Un groupage déjà contrôlé il y a moins de 25 min n'est pas relu (sinon le navigateur serait occupé en permanence et bloquerait les autres contrôles REFLEX)
+const CD_FILE = 'groupages-checked.json', COOLDOWN_MS = 25 * 60 * 1000
+let checked = {}
+try { checked = JSON.parse(fs.readFileSync(CD_FILE, 'utf8')) } catch {}
+const saveChecked = () => { const lim = Date.now() - 3 * 864e5; for (const k of Object.keys(checked)) if (checked[k] < lim) delete checked[k]; try { fs.writeFileSync(CD_FILE, JSON.stringify(checked)) } catch {} }
+const sansFiltre = (sans || []).filter(g => !(checked[g.id] > Date.now() - COOLDOWN_MS)).slice(0, 6)
 const ids = new Set((demandes || []).map(g => g.id))
-const todo = [...(demandes || []).map(g => ({ g, decl: true })), ...(sans || []).filter(g => !ids.has(g.id)).map(g => ({ g, decl: false }))]
+const todo = [...(demandes || []).map(g => ({ g, decl: true })), ...sansFiltre.filter(g => !ids.has(g.id)).map(g => ({ g, decl: false }))]
 if (!todo.length) { console.log('Aucun groupage à traiter'); process.exit(0) }
 console.log(`${todo.length} groupage(s) à traiter (${(demandes || []).length} déclaration(s) demandée(s))`)
 
@@ -251,6 +258,7 @@ try {
   await openSelection()
   for (const t of todo) {
     const { g, decl } = t
+    checked[g.id] = Date.now(); saveChecked()
     if (decl) await sb.from('groupages').update({ decl_reflex_statut: 'en_cours' }).eq('id', g.id)
     let r
     try { r = await traiter(t) } catch (err) { r = { error: String(err.message || err).slice(0, 200) }; console.log(`  ${g.groupage} : erreur ${r.error}`) }
