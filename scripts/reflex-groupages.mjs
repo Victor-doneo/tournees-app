@@ -35,10 +35,14 @@ let checked = {}
 try { checked = JSON.parse(fs.readFileSync(CD_FILE, 'utf8')) } catch {}
 const saveChecked = () => { const lim = Date.now() - 3 * 864e5; for (const k of Object.keys(checked)) if (checked[k] < lim) delete checked[k]; try { fs.writeFileSync(CD_FILE, JSON.stringify(checked)) } catch {} }
 const sansFiltre = (sans || []).filter(g => !(checked[g.id] > Date.now() - COOLDOWN_MS)).slice(0, 6)
-const ids = new Set((demandes || []).map(g => g.id))
-const todo = [...(demandes || []).map(g => ({ g, decl: true })), ...sansFiltre.filter(g => !ids.has(g.id)).map(g => ({ g, decl: false }))]
+// LECTURE automatique (n° de réception, colis, manquants) ; MISE À JOUR REFLEX (dates transporteur) seulement sur lancement manuel (DECLARE_REFLEX=1)
+const DECLARE = process.env.DECLARE_REFLEX === '1'
+if (!DECLARE && (demandes || []).length) console.log(`${demandes.length} déclaration(s) en attente de lancement manuel (run-declarations.sh)`)
+const aDeclarer = DECLARE ? (demandes || []) : []
+const ids = new Set(aDeclarer.map(g => g.id))
+const todo = [...aDeclarer.map(g => ({ g, decl: true })), ...sansFiltre.filter(g => !ids.has(g.id)).map(g => ({ g, decl: false }))]
 if (!todo.length) { console.log('Aucun groupage à traiter'); process.exit(0) }
-console.log(`${todo.length} groupage(s) à traiter (${(demandes || []).length} déclaration(s) demandée(s))`)
+console.log(`${todo.length} groupage(s) à traiter (${aDeclarer.length} déclaration(s) à enregistrer dans REFLEX)`)
 
 // BROWSER_CHANNEL=chrome : utilise le Chrome installé sur le PC (évite de télécharger le navigateur de Playwright)
 const browser = await chromium.launch({ ...(BROWSER_CHANNEL ? { channel: BROWSER_CHANNEL } : {}), ...(process.env.HEADED ? { headless: false, slowMo: 150 } : {}) })
