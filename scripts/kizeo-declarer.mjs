@@ -56,8 +56,12 @@ async function declarer(g) {
   const cmrBuf = Buffer.from(await dl.data.arrayBuffer())
   // doublon ?
   const avant = await apiRecords()
-  const deja = avant.find(x => String(x.n_de_tournee || '').trim() === String(g.groupage).trim())
-  if (deja) throw new Error(`Une déclaration pour le groupage ${g.groupage} existe déjà dans Kizeo (n° ${deja._record_number || deja._id}) : aucun doublon envoyé`)
+  // Un groupage est un numéro récurrent (repris d'un jour à l'autre) : le doublon = même groupage ET même date de réception
+  const dateAtt = g.date_heures || g.date_chargement
+  const memeGroupage = avant.filter(x => String(x.n_de_tournee || '').trim() === String(g.groupage).trim())
+  console.log(`  ${g.groupage} : ${memeGroupage.length} déclaration(s) Kizeo pour ce numéro, dates : ${memeGroupage.map(x => String(x.date || '').slice(0, 10)).join(', ') || '—'} (attendue ${dateAtt})`)
+  const deja = memeGroupage.find(x => String(x.date || '').slice(0, 10) === dateAtt)
+  if (deja) throw new Error(`Une déclaration pour le groupage ${g.groupage} à la date du ${fr(dateAtt)} existe déjà dans Kizeo (n° ${deja._record_number || deja._id}) : aucun doublon envoyé`)
   const ids = new Set(avant.map(x => x._id))
 
   const ctx = await browser.newContext({ viewport: { width: 1200, height: 1600 }, locale: 'fr-FR' })
