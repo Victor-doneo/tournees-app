@@ -16,7 +16,7 @@ if (!FORCE && !DATE && (mins < 10 * 60 || mins > 20 * 60 + 45)) { console.log(`I
 const sb = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
 const JOB = 'urbantz_retours'
 // Suivi d'exécution : une ligne par automatisme (table job_runs), affichée dans « Suivi des tournées »
-const report = async (ok, msg) => { if (DRY_RUN) return; try { await sb.from('job_runs').upsert({ job: JOB, last_run: new Date().toISOString(), ok, message: String(msg || '').slice(0, 300) }) } catch {} }
+const report = async (ok, msg) => { if (DRY_RUN) return; try { const { error } = await sb.from('job_runs').upsert({ job: JOB, last_run: new Date().toISOString(), ok, message: String(msg || '').slice(0, 300) }); if (error) console.log('Suivi job_runs : écriture impossible -', error.message) } catch (e) { console.log('Suivi job_runs : erreur -', e?.message || e) } }
 const done = async msg => { await report(true, msg); process.exit(0) }
 process.on('uncaughtException', e => { report(false, e?.message || e).finally(() => { console.error(e); process.exit(1) }) })
 
