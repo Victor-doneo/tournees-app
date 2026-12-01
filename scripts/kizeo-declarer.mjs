@@ -86,7 +86,7 @@ async function declarer(g) {
     await page.getByText('Galerie', { exact: true }).first().click({ timeout: 4000, noWaitAfter: true }); await sleep(2500)
     await page.locator('input[type=file]').last().setInputFiles(imgPath, { timeout: 10000 }); await sleep(6000)
     // Refermer la fenêtre photo : le « OK » VISIBLE de la barre de commandes, puis (si l'écran transparent « win-clickeater » recouvre encore la page) Échap, puis clic hors de la fenêtre
-    const couvertPar = () => page.evaluate(() => { const b = document.querySelector('#button-sendtosending'); if (!b) return 'bouton introuvable'; const r = b.getBoundingClientRect(); const e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return e && (e === b || b.contains(e)) ? null : `${e ? e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + '.' + String(e.className || '').slice(0, 40) : 'rien'}` })
+    const couvertPar = () => page.evaluate(() => { const b = document.querySelector('#button-sendtosending'); if (!b) return 'bouton introuvable'; const r = b.getBoundingClientRect(); const e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); if (e && e.closest && e.closest('#main-navbar')) return null /* barre fixe du haut : sans gravité, le clic se fait directement sur le bouton */; return e && (e === b || b.contains(e)) ? null : `${e ? e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + '.' + String(e.className || '').slice(0, 40) : 'rien'}` })
     const okBtn = page.locator('button[role=menuitem]:visible, .win-command:visible').filter({ hasText: /^\s*OK\s*$/ }).first()
     if (await okBtn.count()) await okBtn.click({ timeout: 5000 }).catch(e => console.log('  OK photo : clic impossible', e.message.split('\n')[0]))
     await sleep(2000)
@@ -112,7 +112,8 @@ async function declarer(g) {
     if (!WRITE) return { dry: true, detail: `Essai : formulaire Kizeo rempli et relu (SR, date ${date}, tournée ${g.groupage}, ${manq} manquant(s), photo${manq ? ' + page BP' : ''}) mais NON envoyé (envoi désactivé sur le serveur)` }
     // ENVOI
     await patch(g.id, { decl_kizeo_detail: 'Envoi en cours…' })
-    await page.locator('#button-sendtosending').first().click({ timeout: 8000 }); await sleep(8000)
+    // Clic direct sur le bouton (la barre fixe du haut le recouvre visuellement après le défilement) ; le contrôle par l'API Kizeo ci-dessous confirme l'envoi
+    await page.evaluate(() => { const b = document.querySelector('#button-sendtosending'); b.scrollIntoView({ block: 'center' }); b.click() }); await sleep(8000)
     let trouve = null
     for (let i = 0; i < 6 && !trouve; i++) { const apres = await apiRecords().catch(() => []); trouve = apres.find(x => !ids.has(x._id) && String(x.n_de_tournee || '').trim() === String(g.groupage)); if (!trouve) await sleep(8000) }
     if (!trouve) throw new Error('ENVOI CLIQUÉ mais déclaration introuvable dans Kizeo : vérifier dans Kizeo AVANT de réessayer (risque de doublon)')
