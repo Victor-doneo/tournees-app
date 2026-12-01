@@ -55,11 +55,11 @@ export default function Groupages() {
   useEffect(() => { supabase.rpc('can_delete_groupages').then(({ data, error: e }) => setCanDelete(!e && data === true)) }, [])
 
   async function patch(id, fields) {
-    // Date de complétion des heures : posée dès que présentation ET fin de déchargement sont renseignées (sert aux déclarations REFLEX et Kizeo, même lancées le lendemain)
+    // Date de complétion des heures : date de la dernière modification des heures, quand présentation ET fin de déchargement sont renseignées (sert aux déclarations REFLEX et Kizeo, même lancées le lendemain)
     const cur = rows.find(r => r.id === id)
     if (cur && ('heure_presentation' in fields || 'fin_dechargement' in fields)) {
       const m = { ...cur, ...fields }
-      if (m.heure_presentation && m.fin_dechargement) { if (!cur.date_heures) fields = { ...fields, date_heures: new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(new Date()) } }
+      if (m.heure_presentation && m.fin_dechargement) { fields = { ...fields, date_heures: new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(new Date()) } }
       else fields = { ...fields, date_heures: null }
     }
     let { error: e } = await supabase.from('groupages').update({ ...fields, updated_at: new Date().toISOString() }).eq('id', id)
