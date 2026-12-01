@@ -18,7 +18,7 @@ const dayISO = `${parts.year}-${parts.month}-${parts.day}`
 if (!FORCE && (mins < 10 * 60 + 30 || mins >= 11 * 60)) process.exit(0) // fenêtre d'envoi : 10h30 – 11h00
 // Instant « 10h30 Paris aujourd'hui » : maintenant moins le temps écoulé depuis 10h30
 const depuis1030 = (mins - (10 * 60 + 30)) * 60000
-const coupure = new Date(Date.now() - depuis1030 - (new Date().getSeconds() * 1000)) // = 10h30 Paris, à la seconde près
+const coupure = FORCE ? new Date() : new Date(Date.now() - depuis1030 - (new Date().getSeconds() * 1000)) // = 10h30 Paris, à la seconde près (FORCE : tout ce qui est en file)
 
 let q = sb.from('groupages').select('*').eq('eta_statut', 'demande').lte('eta_demandee_at', coupure.toISOString()).order('date_chargement').limit(10)
 if (ONLY_GROUPAGE) q = q.eq('groupage', ONLY_GROUPAGE)
