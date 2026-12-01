@@ -84,6 +84,16 @@ curl -fsSL "https://raw.githubusercontent.com/Victor-doneo/tournees-app/main/scr
 node --env-file=.env kizeo-declarer.mjs
 RUN3
 chmod +x "$DIR/run-kizeo.sh"; chown "$USER_SVC":"$USER_SVC" "$DIR/run-kizeo.sh"
+# Kizeo : « 1 - Demande d'ETA » des groupages dont le bouton « Demande d'ETA » a été cliqué (envoyée à 10h30 pile, voir kizeo-eta.mjs)
+cat > "$DIR/run-eta.sh" <<'RUN4'
+#!/usr/bin/env bash
+cd /opt/superflash-reflex
+exec 9>.lock; flock -w 170 9 || { echo "$(date '+%F %T') verrou occupé (attente dépassée)"; exit 0; }
+echo "=== eta $(date '+%F %T') ==="
+curl -fsSL "https://raw.githubusercontent.com/Victor-doneo/tournees-app/main/scripts/kizeo-eta.mjs?t=$(date +%s)" -o kizeo-eta.mjs || echo "téléchargement du script impossible : version précédente utilisée"
+node --env-file=.env kizeo-eta.mjs
+RUN4
+chmod +x "$DIR/run-eta.sh"; chown "$USER_SVC":"$USER_SVC" "$DIR/run-eta.sh"
 touch /var/log/superflash-reflex.log; chown "$USER_SVC":"$USER_SVC" /var/log/superflash-reflex.log
 
 # Toutes les 5 min de 7h à 20h (heure de Paris), du lundi au samedi : le script s'arrête aussitôt s'il n'y a rien à traiter,
@@ -93,6 +103,7 @@ SHELL=/bin/bash
 */5 7-19 * * 1-6 $USER_SVC $DIR/run-reflex.sh >> /var/log/superflash-reflex.log 2>&1
 1-59/3 7-19 * * 1-6 $USER_SVC $DIR/run-groupages.sh >> /var/log/superflash-reflex.log 2>&1
 2-59/3 7-19 * * 1-6 $USER_SVC $DIR/run-kizeo.sh >> /var/log/superflash-reflex.log 2>&1
+30,33 10 * * 1-6 $USER_SVC $DIR/run-eta.sh >> /var/log/superflash-reflex.log 2>&1
 CRON
 chmod 644 /etc/cron.d/superflash-reflex
 cat > /etc/logrotate.d/superflash-reflex <<LR

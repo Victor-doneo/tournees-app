@@ -109,6 +109,17 @@ export default function Groupages() {
     await patch(r.id, { decl_demandee_at: null, decl_demandee_par: null, decl_reflex_statut: 'a_faire', decl_reflex_detail: null, decl_reflex_at: null, decl_kizeo_statut: 'a_faire', decl_kizeo_detail: null, decl_kizeo_at: null, camion_plombe: null, plomb_identique: null })
   }
   // Remise à zéro complète de la ligne : déclaration, heures, photo CMR, manquants (relus ensuite dans REFLEX). Le n° de réception et les colis attendus sont conservés.
+  // Demande d'ETA Kizeo (« 1 - Demande d'ETA ») : mise en file ; le serveur l'envoie à 10h30 pile (jamais immédiatement)
+  async function demanderEta(r) {
+    if (!window.confirm(`Demander l'ETA du groupage ${r.groupage} dans Kizeo ?\nLa demande part à 10h30 (Livraison, Vrac) : aujourd'hui si 10h30 n'est pas passée, sinon demain.`)) return
+    await patch(r.id, { eta_statut: 'demande', eta_detail: null, eta_demandee_at: new Date().toISOString() })
+  }
+  async function annulerEta(r) {
+    if (r.eta_statut === 'en_cours') { setError("Une demande d'ETA est en cours de traitement : réessaie dans quelques minutes"); return }
+    if (!window.confirm(`Annuler la demande d'ETA du groupage ${r.groupage} dans Superflash ? (une demande déjà envoyée à Kizeo n'est pas retirée)`)) return
+    await patch(r.id, { eta_statut: null, eta_detail: null, eta_demandee_at: null, eta_at: null })
+  }
+
   async function reinitialiser(r) {
     if (!window.confirm(`Réinitialiser complètement le groupage ${r.groupage} (${fr(r.date_chargement)}) ?\n\nSont remis à zéro : déclaration REFLEX/Kizeo, heures, photo CMR et manquants.\nCe qui est déjà écrit dans REFLEX ou envoyé à Kizeo n'est PAS annulé là-bas.`)) return
     setError('')
@@ -211,6 +222,12 @@ export default function Groupages() {
                         {r.decl_reflex_statut === 'a_faire' && r.decl_kizeo_statut === 'a_faire'
                           ? <button type="button" className="btn btn-primary" style={{ fontSize: 12, padding: '4px 10px' }} onClick={() => declarer(r)} title={manque(r).length ? `À renseigner : ${manque(r).join(', ')}` : 'Déclarer dans REFLEX puis Kizeo'}><Send size={13} /> Déclarer</button>
                           : <button type="button" className="btn btn-secondary" style={{ fontSize: 11, padding: '2px 8px', alignSelf: 'flex-start' }} onClick={() => annulerDeclaration(r)} title="Remet la déclaration de cette ligne à zéro dans Superflash"><RotateCcw size={12} /> Annuler la déclaration</button>}
+                        {(!r.heure_presentation || !r.fin_dechargement || r.eta_statut) && (
+                          <div style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 12, flexWrap: 'wrap' }}>
+                            {r.eta_statut ? <>ETA Kizeo <Pill s={r.eta_statut} detail={r.eta_detail} />{r.eta_statut === 'erreur' && <button type="button" className="btn btn-secondary" style={{ fontSize: 11, padding: '1px 6px' }} onClick={() => demanderEta(r)}>Réessayer</button>}{(r.eta_statut === 'demande' || r.eta_statut === 'erreur') && <button type="button" className="btn btn-ghost" style={{ fontSize: 11, padding: '1px 6px' }} onClick={() => annulerEta(r)}>Annuler</button>}</>
+                              : <button type="button" className="btn btn-secondary" style={{ fontSize: 12, padding: '4px 10px' }} onClick={() => demanderEta(r)} title="Demande d'ETA dans Kizeo, envoyée à 10h30"><Send size={13} /> Demande d'ETA</button>}
+                          </div>
+                        )}
                         <button type="button" className="btn btn-ghost" style={{ fontSize: 11, padding: '2px 8px', alignSelf: 'flex-start', color: 'var(--red, #b91c1c)' }} onClick={() => reinitialiser(r)} title="Remet toute la ligne à zéro (déclaration, heures, CMR, manquants)"><RotateCcw size={12} /> Réinitialiser la ligne</button>
                         {(r.decl_reflex_detail || r.decl_kizeo_detail) && <div style={{ fontSize: 11, color: 'var(--gray-500, #6b7280)' }}>{[r.decl_reflex_detail, r.decl_kizeo_detail].filter(Boolean).join(' · ')}</div>}
                       </div>
