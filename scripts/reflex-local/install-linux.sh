@@ -94,6 +94,18 @@ curl -fsSL "https://raw.githubusercontent.com/Victor-doneo/tournees-app/main/scr
 node --env-file=.env kizeo-eta.mjs
 RUN4
 chmod +x "$DIR/run-eta.sh"; chown "$USER_SVC":"$USER_SVC" "$DIR/run-eta.sh"
+# Urbantz : lecture des retours (toutes les 20 min, 10h-20h45) et des heures (10h-15h), en doublon fiable des workflows GitHub (retardés/sautés par GitHub). Même verrou ; les scripts sont idempotents.
+for J in retours import; do
+cat > "$DIR/run-urbantz-$J.sh" <<RUN5
+#!/usr/bin/env bash
+cd /opt/superflash-reflex
+exec 9>.lock; flock -w 280 9 || { echo "\$(date '+%F %T') verrou occupé (attente dépassée)"; exit 0; }
+echo "=== urbantz-$J \$(date '+%F %T') ==="
+curl -fsSL "https://raw.githubusercontent.com/Victor-doneo/tournees-app/main/scripts/urbantz-$J.mjs?t=\$(date +%s)" -o urbantz-$J.mjs || echo "téléchargement du script impossible : version précédente utilisée"
+node --env-file=.env urbantz-$J.mjs
+RUN5
+chmod +x "$DIR/run-urbantz-$J.sh"; chown "$USER_SVC":"$USER_SVC" "$DIR/run-urbantz-$J.sh"
+done
 touch /var/log/superflash-reflex.log; chown "$USER_SVC":"$USER_SVC" /var/log/superflash-reflex.log
 
 # Toutes les 5 min de 7h à 20h (heure de Paris), du lundi au samedi : le script s'arrête aussitôt s'il n'y a rien à traiter,
@@ -104,6 +116,8 @@ SHELL=/bin/bash
 1-59/3 7-19 * * 1-6 $USER_SVC $DIR/run-groupages.sh >> /var/log/superflash-reflex.log 2>&1
 2-59/3 7-19 * * 1-6 $USER_SVC $DIR/run-kizeo.sh >> /var/log/superflash-reflex.log 2>&1
 30,33 10 * * 1-6 $USER_SVC $DIR/run-eta.sh >> /var/log/superflash-reflex.log 2>&1
+7,27,47 10-20 * * 1-6 $USER_SVC $DIR/run-urbantz-retours.sh >> /var/log/superflash-reflex.log 2>&1
+12,42 10-14 * * 1-6 $USER_SVC $DIR/run-urbantz-import.sh >> /var/log/superflash-reflex.log 2>&1
 CRON
 chmod 644 /etc/cron.d/superflash-reflex
 cat > /etc/logrotate.d/superflash-reflex <<LR
