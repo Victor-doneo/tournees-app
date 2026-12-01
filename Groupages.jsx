@@ -193,7 +193,7 @@ export default function Groupages() {
           : !rows.length ? <div className="card" style={{ padding: 24, textAlign: 'center', color: 'var(--gray-400)' }}>Aucun groupage sur la période</div>
           : (
             <div className="table-wrapper"><table>
-              <thead><tr><th>Chargement</th><th>Groupage</th><th>N° réception (REFLEX)</th><th>Transporteur</th><th>Colis attendus</th><th>Poids</th><th>Manquants</th><th>Présentation camion</th><th>Fin déchargement</th><th>CMR</th><th>Déclaration</th><th>Défaillance</th>{canDelete && <th></th>}</tr></thead>
+              <thead><tr><th>Chargement</th><th>Groupage</th><th>N° réception (REFLEX)</th><th>Transporteur</th><th>Colis attendus</th><th>Poids</th><th>Manquants</th><th>Présentation camion</th><th>Fin déchargement</th><th>CMR</th><th>Déclaration</th><th>ETA Kizeo</th><th>Défaillance</th>{canDelete && <th></th>}</tr></thead>
               <tbody>
                 {rows.map(r => (
                   <tr key={r.id}>
@@ -222,15 +222,23 @@ export default function Groupages() {
                         {r.decl_reflex_statut === 'a_faire' && r.decl_kizeo_statut === 'a_faire'
                           ? <button type="button" className="btn btn-primary" style={{ fontSize: 12, padding: '4px 10px' }} onClick={() => declarer(r)} title={manque(r).length ? `À renseigner : ${manque(r).join(', ')}` : 'Déclarer dans REFLEX puis Kizeo'}><Send size={13} /> Déclarer</button>
                           : <button type="button" className="btn btn-secondary" style={{ fontSize: 11, padding: '2px 8px', alignSelf: 'flex-start' }} onClick={() => annulerDeclaration(r)} title="Remet la déclaration de cette ligne à zéro dans Superflash"><RotateCcw size={12} /> Annuler la déclaration</button>}
-                        {(!r.heure_presentation || !r.fin_dechargement || r.eta_statut) && (
-                          <div style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 12, flexWrap: 'wrap' }}>
-                            {r.eta_statut ? <>ETA Kizeo <Pill s={r.eta_statut} detail={r.eta_detail} />{r.eta_statut === 'erreur' && <button type="button" className="btn btn-secondary" style={{ fontSize: 11, padding: '1px 6px' }} onClick={() => demanderEta(r)}>Réessayer</button>}{(r.eta_statut === 'demande' || r.eta_statut === 'erreur') && <button type="button" className="btn btn-ghost" style={{ fontSize: 11, padding: '1px 6px' }} onClick={() => annulerEta(r)}>Annuler</button>}</>
-                              : <button type="button" className="btn btn-secondary" style={{ fontSize: 12, padding: '4px 10px' }} onClick={() => demanderEta(r)} title="Demande d'ETA dans Kizeo, envoyée à 10h30"><Send size={13} /> Demande d'ETA</button>}
-                          </div>
-                        )}
                         <button type="button" className="btn btn-ghost" style={{ fontSize: 11, padding: '2px 8px', alignSelf: 'flex-start', color: 'var(--red, #b91c1c)' }} onClick={() => reinitialiser(r)} title="Remet toute la ligne à zéro (déclaration, heures, CMR, manquants)"><RotateCcw size={12} /> Réinitialiser la ligne</button>
                         {(r.decl_reflex_detail || r.decl_kizeo_detail) && <div style={{ fontSize: 11, color: 'var(--gray-500, #6b7280)' }}>{[r.decl_reflex_detail, r.decl_kizeo_detail].filter(Boolean).join(' · ')}</div>}
                       </div>
+                    </td>
+                    <td>
+                      {(!r.heure_presentation || !r.fin_dechargement || r.eta_statut)
+                        ? <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start', minWidth: 120 }}>
+                            {r.eta_statut ? <>
+                              <Pill s={r.eta_statut} detail={r.eta_detail} />
+                              {r.eta_detail && <div style={{ fontSize: 11, color: 'var(--gray-500, #6b7280)', maxWidth: 220 }}>{r.eta_detail}</div>}
+                              <div style={{ display: 'flex', gap: 6 }}>
+                                {r.eta_statut === 'erreur' && <button type="button" className="btn btn-secondary" style={{ fontSize: 11, padding: '1px 6px' }} onClick={() => demanderEta(r)}>Réessayer</button>}
+                                {(r.eta_statut === 'demande' || r.eta_statut === 'erreur') && <button type="button" className="btn btn-ghost" style={{ fontSize: 11, padding: '1px 6px' }} onClick={() => annulerEta(r)}>Annuler</button>}
+                              </div></>
+                              : <button type="button" className="btn btn-secondary" style={{ fontSize: 12, padding: '4px 10px' }} onClick={() => demanderEta(r)} title="Demande d'ETA dans Kizeo, envoyée à 10h30"><Send size={13} /> Demande d'ETA</button>}
+                          </div>
+                        : <span style={{ color: 'var(--gray-400)' }}>—</span>}
                     </td>
                     <td>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' }}>
