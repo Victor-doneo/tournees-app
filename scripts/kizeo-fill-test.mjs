@@ -34,22 +34,28 @@ try {
     return out
   })
   log('\nSTRUCTURE :', JSON.stringify(struct, null, 1))
-  // — SR
-  let srOk = false
-  const sel = page.locator('select').first()
-  if (await page.locator('select').count()) { await sel.selectOption({ label: 'TA830-CCV PARIS SUD' }).then(() => { srOk = true }).catch(e => log('selectOption SR impossible :', e.message.split('\n')[0])) }
-  if (!srOk) { // composant personnalisé : on clique la zone SR puis l'option
-    const zone = page.locator('text=/^\\s*SR\\s*$/').first(); await zone.click({ timeout: 4000 }).catch(() => {}); await sleep(1500)
-    const opt = page.getByText('TA830-CCV PARIS SUD', { exact: true }).first()
-    if (await opt.count()) { await opt.click().then(() => { srOk = true }).catch(e => log('clic option SR impossible :', e.message.split('\n')[0])) } else log('option TA830-CCV PARIS SUD introuvable après ouverture (texte visible :', (await page.innerText('body')).replace(/\s+/g, ' ').slice(0, 400), ')')
+  const T = { timeout: 4000 }
+  const essai = async (nom, fn) => { try { await fn(); } catch (e) { log(`${nom} : ÉCHEC -`, e.message.split('\n')[0]) } }
+  const visible = async n => (await page.evaluate(() => [...document.querySelectorAll('a,li,button,label,option,[role=option],.list-group-item,div,span,p')].filter(e => e.offsetParent && e.children.length === 0 && (e.innerText || '').trim()).map(e => `${e.tagName.toLowerCase()}${e.id ? '#' + e.id : ''}:${e.innerText.trim().slice(0, 40)}`))).slice(0, n)
+  // — SR : clic sur #field-sr, affichage de ce qui s'ouvre, choix de TA830-CCV PARIS SUD
+  await essai('ouverture SR', async () => { await page.locator('#field-sr').click(T); await sleep(2500) })
+  log('\nAprès ouverture du SR (éléments visibles) :', JSON.stringify((await visible(70))))
+  await essai('recherche SR', async () => { const rech = page.locator('input[type=search],input[type=text]:visible').filter({ hasNot: page.locator('#field-n_de_tournee') }).last(); if (await rech.count()) { await rech.fill('TA830', T); await sleep(1200) } })
+  await essai('choix SR', async () => { await page.getByText(/TA830-CCV PARIS SUD/).first().click(T); await sleep(2500) })
+  log('SR affiché :', JSON.stringify(await page.locator('#field-sr').innerText().catch(() => '?')), '| N° de tournée activé :', await page.locator('#field-n_de_tournee').isEnabled().catch(() => '?'))
+  // — Date : préremplie à aujourd'hui ; on essaie d'imposer DATE (champ en lecture seule : on passe par JS puis par le sélecteur)
+  const di = page.locator('#datetime-mobipick-date')
+  log('date au départ :', await di.inputValue().catch(() => '?'), '| readonly :', await di.getAttribute('readonly').catch(() => '?'))
+  if (DATE !== (await di.inputValue().catch(() => ''))) {
+    await essai('date JS', async () => { await di.evaluate((el, v) => { el.removeAttribute('readonly'); el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); el.dispatchEvent(new Event('blur', { bubbles: true })) }, DATE) })
+    log('date après JS :', await di.inputValue().catch(() => '?'))
   }
-  await sleep(2000); log('\nSR choisi :', srOk)
-  // — Date
-  const di = page.locator('#datetime-mobipick-date'); await di.click().catch(() => {}); await di.fill(DATE).catch(e => log('fill date impossible', e.message.split('\n')[0])); await page.keyboard.press('Tab').catch(() => {}); await sleep(1000)
-  log('date relue :', await di.inputValue().catch(() => '?'))
-  // — Texte / nombre
-  await page.fill('#field-n_de_tournee', GROUPAGE); await page.fill('#field-avez_vous_des_manquants_indi', MANQ)
+  // — Texte / nombre (sans bloquer)
+  await essai('N° de tournée', async () => { await page.locator('#field-n_de_tournee').fill(GROUPAGE, T) })
+  await essai('manquants', async () => { await page.locator('#field-avez_vous_des_manquants_indi').fill(MANQ, T) })
   // — Photo
+  await essai('zone photo', async () => { await page.getByText('Photo CMR', { exact: true }).first().click(T); await sleep(1500) })
+  log('\nAprès clic sur « Photo CMR » (éléments) :', JSON.stringify((await visible(40))), '| champs fichier :', await page.locator('input[type=file]').count())
   const fi = page.locator('input[type=file]').first()
   if (await fi.count()) { await fi.setInputFiles(imgPath).then(() => log('photo : setInputFiles OK')).catch(e => log('photo impossible :', e.message.split('\n')[0])) } else log('photo : aucun champ fichier (la zone photo doit être cliquée pour le créer)')
   await sleep(3000)
