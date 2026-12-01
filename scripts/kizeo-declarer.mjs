@@ -85,7 +85,11 @@ async function declarer(g) {
     await page.getByText('Photo CMR', { exact: true }).first().click(T); await sleep(1500)
     await page.getByText('Galerie', { exact: true }).first().click({ timeout: 4000, noWaitAfter: true }); await sleep(2500)
     await page.locator('input[type=file]').last().setInputFiles(imgPath, { timeout: 10000 }); await sleep(6000)
-    await page.getByText('OK', { exact: true }).first().click({ timeout: 4000, force: true }).catch(() => {}); await sleep(2500)
+    // Refermer la fenêtre photo : le « OK » VISIBLE de la barre de commandes (il existe d'autres « OK » cachés pour d'autres types de champs)
+    const okBtn = page.locator('button[role=menuitem]:visible, .win-command:visible').filter({ hasText: /^\s*OK\s*$/ }).first()
+    if (await okBtn.count()) await okBtn.click({ timeout: 5000 }).catch(e => console.log('  OK photo : clic impossible', e.message.split('\n')[0]))
+    else await page.getByText('OK', { exact: true }).last().click({ timeout: 4000 }).catch(() => {})
+    await sleep(2500)
     // relecture
     const lu = await page.evaluate(() => ({
       sr: document.querySelector('#field-sr')?.innerText?.trim(), date: document.querySelector('#datetime-mobipick-date')?.value, tournee: document.querySelector('#field-n_de_tournee')?.value,
@@ -95,6 +99,9 @@ async function declarer(g) {
     const ok = lu.sr === SR && lu.date === date && lu.tournee === String(g.groupage) && String(lu.manq) === String(manq) && /est arrivé plombé/.test(lu.plombe || '') && lu.miniatures > 0
     if (!ok) throw new Error(`Formulaire mal rempli (${JSON.stringify(lu)})`)
     await page.screenshot({ path: `kizeo-shots/rempli-${g.groupage}.png`, fullPage: true }).catch(() => {})
+    // Le bouton « Envoyer » doit être au premier plan (rien ne le recouvre) : vérifié aussi en essai, sans cliquer
+    const couvert = await page.evaluate(() => { const b = document.querySelector('#button-sendtosending'); if (!b) return 'bouton introuvable'; const r = b.getBoundingClientRect(); const e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return e && (e === b || b.contains(e)) ? null : `recouvert par ${e ? e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + '.' + String(e.className || '').slice(0, 50) : 'rien (hors écran)'}` })
+    if (couvert) throw new Error(`Bouton Envoyer inaccessible : ${couvert}`)
     if (!WRITE) return { dry: true, detail: `Essai : formulaire Kizeo rempli et relu (SR, date ${date}, tournée ${g.groupage}, ${manq} manquant(s), photo${manq ? ' + page BP' : ''}) mais NON envoyé (envoi désactivé sur le serveur)` }
     // ENVOI
     await patch(g.id, { decl_kizeo_detail: 'Envoi en cours…' })
