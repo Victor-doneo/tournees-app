@@ -1,7 +1,7 @@
 name: Import des heures Urbantz (10h30)
 on:
   schedule:
-    - cron: '10,40 8-11 * * 1-6'   # plusieurs passages entre 10h et 13h (Paris) : GitHub retarde/saute parfois les cron ; le script ignore ce qui est déjà importé
+    - cron: '10,40 8-13 * * 1-6'   # plusieurs passages entre 10h et 15h (Paris) : GitHub retarde/saute parfois les cron ; le script ignore ce qui est déjà importé
   workflow_dispatch:
     inputs:
       date:

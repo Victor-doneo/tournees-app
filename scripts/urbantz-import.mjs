@@ -12,7 +12,7 @@ const parisParts = () => Object.fromEntries(new Intl.DateTimeFormat('en-CA', { t
 const now = parisParts()
 const today = `${now.year}-${now.month}-${now.day}`
 // Deux déclenchements UTC (été / hiver) : on ne travaille qu'à 10h, heure de Paris
-if (!FORCE && !DATE && (Number(now.hour) < 10 || Number(now.hour) > 12)) { console.log(`Il est ${now.hour}h à Paris : import prévu entre 10h et 13h, rien à faire.`); process.exit(0) }
+if (!FORCE && !DATE && (Number(now.hour) < 10 || Number(now.hour) > 14)) { console.log(`Il est ${now.hour}h à Paris : import prévu entre 10h et 15h, rien à faire.`); process.exit(0) }
 
 const sb = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
 const JOB = 'urbantz_import'
