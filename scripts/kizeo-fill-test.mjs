@@ -54,22 +54,23 @@ try {
   await essai('N° de tournée', async () => { await page.locator('#field-n_de_tournee').fill(GROUPAGE, T) })
   await essai('manquants', async () => { await page.locator('#field-avez_vous_des_manquants_indi').fill(MANQ, T) })
   // — Photo
-  await essai('zone photo', async () => { await page.getByText('Photo CMR', { exact: true }).first().click(T); await sleep(1500) })
-  await essai('photo via Galerie', async () => {
-    const [fc] = await Promise.all([page.waitForEvent('filechooser', { timeout: 8000 }), page.getByText('Galerie', { exact: true }).first().click(T)])
-    await fc.setFiles(imgPath); log('photo : fichier remis au sélecteur'); await sleep(5000)
-  })
-  log('Après sélection de la photo (éléments) :', JSON.stringify((await visible(40))), '| vignettes :', await page.evaluate(() => [...document.querySelectorAll('img')].filter(e => e.offsetParent).length))
-  await essai('validation photo (OK)', async () => { await page.getByText('OK', { exact: true }).first().click(T); await sleep(3000) })
   // — Choix Oui/Non : blocs #sub-for-<champ>, éléments <span> au libellé exact
   for (const [champ, valeur] of [['plomb_identique_a_l_attendu_c', 'OUI'], ['le_camion_est_il_arrive_plomb', 'Oui']]) {
     await essai(`choix ${champ}`, async () => {
       const bloc = page.locator(`#sub-for-${champ}`)
       log(`\nHTML du bloc ${champ} :`, ((await bloc.evaluate(e => e.outerHTML).catch(() => '')) || '').replace(/\s+/g, ' ').slice(0, 700))
-      await bloc.locator('span', { hasText: new RegExp(`^${valeur}$`) }).first().click(T); await sleep(1000)
+      await bloc.locator(`li[valueid="${valeur}"]`).first().click(T); await sleep(1000)
       log(`${champ} = ${valeur} cliqué`)
     })
   }
+  log('plomb_camion après choix :', await page.locator('#field-plomb_camion-edit').inputValue().catch(() => '?'), '| cases cochées :', await page.locator('.fa-check-square-o, .fa-check-square, .select-icon.fa-check').count())
+  // — Photo (en dernier : la fenêtre « Choisir une photo » recouvre le formulaire)
+  await essai('zone photo', async () => { await page.getByText('Photo CMR', { exact: true }).first().click(T); await sleep(1500) })
+  await essai('Galerie', async () => { await page.getByText('Galerie', { exact: true }).first().click({ timeout: 4000, noWaitAfter: true }); await sleep(3000) })
+  const nf = await page.locator('input[type=file]').count(); log('champs fichier après Galerie :', nf, JSON.stringify(await page.evaluate(() => [...document.querySelectorAll('input[type=file]')].map(e => `#${e.id} accept=${e.accept} class=${e.className} parent=${e.parentElement?.className}`))))
+  if (nf) { await essai('setInputFiles', async () => { await page.locator('input[type=file]').last().setInputFiles(imgPath, { timeout: 8000 }); log('photo : fichier déposé'); await sleep(6000) }) }
+  log('Après dépôt de la photo (éléments) :', JSON.stringify((await visible(45))), '| vignettes :', await page.evaluate(() => [...document.querySelectorAll('img')].filter(e => e.offsetParent).map(e => `${e.className}:${(e.src || '').slice(0, 40)}`)))
+  await essai('fermeture fenêtre photo', async () => { await page.getByText('OK', { exact: true }).first().click({ timeout: 4000 }); await sleep(2500) }).catch(() => {})
   // — Relecture finale
   const final = await page.evaluate(() => ({
     inputs: [...document.querySelectorAll('input,textarea,select')].filter(e => e.type !== 'file').map(e => `${e.tagName.toLowerCase()}#${e.id} type=${e.type} = ${e.type === 'radio' || e.type === 'checkbox' ? e.checked : e.value}`),
