@@ -52,10 +52,10 @@ export default function DashboardTransport({ carrier = false }) {
     setLoading(true); setError('')
     try {
       const t = await fetchAll(() => supabase.from('tours')
-        .select('id, name, heure_retour, loading_slot, urbantz_depart_reel, urbantz_premier_scan, tours_references(name, name_supplier), delivery_dates!inner(delivery_date)')
+        .select('id, name, heure_retour, loading_slot, total_parcels, urbantz_depart_reel, urbantz_premier_scan, tours_references(name, name_supplier), delivery_dates!inner(delivery_date)')
         .gte('delivery_dates.delivery_date', from).lte('delivery_dates.delivery_date', to).order('id'))
       const l = await fetchAll(() => supabase.from('return_labels')
-        .select('id, task_date, tour_code, barcode, received_at, reflex_recv_status').gte('task_date', from).lte('task_date', to).order('id'))
+        .select('id, task_date, tour_code, barcode, received_at, reflex_recv_status, reason').gte('task_date', from).lte('task_date', to).order('id'))
       let rt = []
       const selRt = cols => fetchAll(() => supabase.from('delivery_ratings').select(cols).gte('task_date', from).lte('task_date', to).order('task_id'))
       try { rt = await selRt('task_id, task_date, tour_code, task_ref, score, comment, barcodes') } catch { try { rt = await selRt('task_id, task_date, tour_code, task_ref, score, comment') } catch { rt = [] } } // table absente tant que la migration n'est pas lancée
@@ -67,7 +67,7 @@ export default function DashboardTransport({ carrier = false }) {
 
   const stats = useMemo(() => {
     const sup = {}
-    const get = k => (sup[k] = sup[k] || { name: k, withSlot: 0, depRetard: 0, arrRetard: 0, expected: 0, notBack: 0, parcels: 0, prepSum: 0, prepN: 0, prepOut: 0, ratingSum: 0, ratingN: 0, stars1: [], lateDep: [], lateArr: [], notBackList: [], parcelList: [], parcelsTotal: 0 })
+    const get = k => (sup[k] = sup[k] || { name: k, withSlot: 0, bpTotal: 0, impossible: 0, impList: [], depRetard: 0, arrRetard: 0, expected: 0, notBack: 0, parcels: 0, prepSum: 0, prepN: 0, prepOut: 0, ratingSum: 0, ratingN: 0, stars1: [], lateDep: [], lateArr: [], notBackList: [], parcelList: [], parcelsTotal: 0 })
     const supplierOf = new Map() // `${jour}|${code}` -> fournisseur
     const dayOfTour = t => t.delivery_dates?.delivery_date
     const codeOf = t => t.tours_references?.name || t.name
@@ -76,6 +76,7 @@ export default function DashboardTransport({ carrier = false }) {
     const withLabels = new Set(labels.map(l => `${l.task_date}|${l.tour_code}`))
     for (const t of tours) {
       const day = dayOfTour(t), s = get(suppOf(t))
+      s.bpTotal += Number(t.total_parcels) || 0
       if (t.loading_slot) {
         s.withSlot++
         if (t.urbantz_depart_reel) { const d = delta(t.urbantz_depart_reel, day, t.loading_slot); if (d > DEPART_RETARD_MIN) { s.depRetard++; s.lateDep.push({ day, code: codeOf(t), slot: String(t.loading_slot).slice(0, 5), real: hhmm(t.urbantz_depart_reel), d }) } }
@@ -94,6 +95,13 @@ export default function DashboardTransport({ carrier = false }) {
         s.expected++
         const backSameDay = t.heure_retour && parisDay(t.heure_retour) <= day
         if (!backSameDay) { s.notBack++; s.notBackList.push({ day, code: codeOf(t), back: t.heure_retour ? `${fr(parisDay(t.heure_retour))} ${hhmm(t.heure_retour)}` : 'pas rentrée' }) }
+      }
+    }
+    const seenImp = new Set()
+    for (const l of labels) {
+      if (l.reason === 'Livraison impossible' && l.barcode) {
+        const sn = supplierOf.get(`${l.task_date}|${l.tour_code}`), key = `${l.task_date}|${l.barcode}`
+        if (sn && !seenImp.has(key)) { seenImp.add(key); const r = get(sn); r.impossible++; r.impList.push({ day: l.task_date, code: l.tour_code || '—', bp: l.barcode }) }
       }
     }
     for (const l of labels) {
@@ -123,13 +131,13 @@ export default function DashboardTransport({ carrier = false }) {
     rows.sort((a, b) => a.score - b.score || a.name.localeCompare(b.name))
     rows.forEach((r, i) => { r.rank = r.score === Infinity ? null : i + 1 })
     const sum = k => rows.reduce((a, r) => a + r[k], 0)
-    return { rows, tot: { withSlot: sum('withSlot'), depRetard: sum('depRetard'), arrRetard: sum('arrRetard'), expected: sum('expected'), notBack: sum('notBack'), parcels: sum('parcels'), prepSum: sum('prepSum'), prepN: sum('prepN'), prepOut: sum('prepOut') } }
+    return { rows, tot: { withSlot: sum('withSlot'), depRetard: sum('depRetard'), arrRetard: sum('arrRetard'), expected: sum('expected'), notBack: sum('notBack'), parcels: sum('parcels'), bpTotal: sum('bpTotal'), impossible: sum('impossible'), prepSum: sum('prepSum'), prepN: sum('prepN'), prepOut: sum('prepOut') } }
   }, [tours, labels, ratings, today])
 
   const dur = m => m == null ? '—' : m >= 60 ? `${Math.floor(m / 60)} h ${String(Math.round(m % 60)).padStart(2, '0')}` : `${Math.round(m)} min`
   const pct = (a, b) => (b ? `${Math.round(100 * a / b)} %` : '—')
   const Card = ({ icon, label, value, sub, color, onClick }) => (
-    <div className="card" style={{ padding: 16, flex: '1 1 200px', cursor: onClick ? 'pointer' : undefined }} {...(onClick ? { onClick, role: 'link', tabIndex: 0, onKeyDown: e => { if (e.key === 'Enter') onClick() }, title: 'Voir la liste des colis non rapatriés' } : {})}>
+    <div className="card" style={{ padding: 16, flex: '1 1 min(100%, 200px)', minWidth: 0, cursor: onClick ? 'pointer' : undefined }} {...(onClick ? { onClick, role: 'link', tabIndex: 0, onKeyDown: e => { if (e.key === 'Enter') onClick() }, title: 'Voir la liste des colis non rapatriés' } : {})}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: 'var(--gray-500)', fontWeight: 600 }}>{icon}{label}</div>
       <div style={{ fontSize: 28, fontWeight: 800, color: color || 'var(--gray-800)', marginTop: 6 }}>{value}</div>
       {sub && <div style={{ fontSize: 12, color: 'var(--gray-400)', marginTop: 2 }}>{sub}</div>}
@@ -140,7 +148,7 @@ export default function DashboardTransport({ carrier = false }) {
       <div className="page-header">
         <div className="flex items-center justify-between" style={{ gap: 12, flexWrap: 'wrap' }}>
         <div><h2 className="page-title">{carrier ? 'Ma qualité' : 'Dashboard - Transport'}</h2><p className="page-subtitle">{carrier ? 'Tes retards de départ et d\'arrivée, tournées non rentrées, colis à rapatrier et avis clients' : 'Retards de départ et d\'arrivée par fournisseur, tournées non rentrées et colis à rapatrier'}</p></div>
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', maxWidth: '100%' }}>
           <label style={{ fontSize: 13 }}>Du <input type="date" className="form-input" style={{ width: 'auto', display: 'inline-block' }} value={from} max={to} onChange={e => e.target.value && setFrom(e.target.value)} /></label>
           <label style={{ fontSize: 13 }}>au <input type="date" className="form-input" style={{ width: 'auto', display: 'inline-block' }} value={to} min={from} onChange={e => e.target.value && setTo(e.target.value)} /></label>
         </div>
@@ -154,10 +162,11 @@ export default function DashboardTransport({ carrier = false }) {
           <Card icon={<Clock size={14} />} label="Arrivées en retard" value={stats.tot.arrRetard} sub={`premier scan > ${ARRIVEE_RETARD_MIN} min après le créneau`} color={stats.tot.arrRetard ? 'var(--red)' : undefined} />
           <Card icon={<Truck size={14} />} label="Non rentrées le jour même" value={pct(stats.tot.notBack, stats.tot.expected)} sub={`${stats.tot.notBack} sur ${stats.tot.expected} tournées (rendez-vous plan de chargement ≤ 6h30) attendues`} />
           <Card icon={<PackageX size={14} />} label="Colis en attente de rapatriement" value={stats.tot.parcels} sub="depuis le 16/11 · hors réceptionnés REFLEX et livrés" color={stats.tot.parcels ? 'var(--orange, #d97706)' : undefined} onClick={() => goParcels()} />
+          <Card icon={<PackageX size={14} />} label="Livraisons impossibles" value={pct(stats.tot.impossible, stats.tot.bpTotal)} sub={`${stats.tot.impossible} BP en livraison impossible sur ${stats.tot.bpTotal} BP à livrer (hors BP livrés ensuite)`} color={stats.tot.impossible ? 'var(--orange, #d97706)' : undefined} />
           <Card icon={<Clock size={14} />} label="Temps de préparation moyen" value={stats.tot.prepN ? dur(stats.tot.prepSum / stats.tot.prepN) : '—'} sub={`premier scan → départ dépôt · ${stats.tot.prepN} tournées${stats.tot.prepOut ? ` (${stats.tot.prepOut} > ${PREP_MAX_MIN / 60} h écartées)` : ''}`} />
         </div>
         {stats.rows.length === 0 && <div className="card" style={{ padding: 24, textAlign: 'center', color: 'var(--gray-400)' }}>Aucune tournée sur la période</div>}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 16 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 300px), 1fr))', gap: 16 }}>
           {stats.rows.map(r => {
             const q = r.quality
             const qc = q == null ? '#9ca3af' : q >= 90 ? '#12834F' : q >= 80 ? '#E0C000' : q >= 70 ? '#EA7A10' : '#C0392B'
@@ -167,6 +176,7 @@ export default function DashboardTransport({ carrier = false }) {
               ['arr', 'Arrivées en retard', r.arrRetard, r.withSlot, r.ratios[1]],
               ['nb', 'Non rentrées', r.notBack, r.expected, r.ratios[2]],
               ['pc', 'Colis à rapatrier', r.parcels, r.parcelsTotal, r.ratios[3]],
+              ['imp', 'Livraisons impossibles', r.impossible, r.bpTotal, r.bpTotal ? r.impossible / r.bpTotal : null],
             ]
             const pc = v => v == null ? ['#f3f4f6', '#6b7280'] : v === 0 ? ['#dcfce7', '#166534'] : v < 0.15 ? ['#fef3c7', '#92400e'] : ['#fee2e2', '#991b1b']
             return (
@@ -189,19 +199,20 @@ export default function DashboardTransport({ carrier = false }) {
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
                   {pills.map(([k, label, n, tot, v]) => { const [bg, fg] = pc(v); const isOpen = open && open.n === r.name && open.k === k; return (
                     <button key={k} type="button" disabled={!n} onClick={() => setOpen(isOpen ? null : { n: r.name, k })} aria-expanded={isOpen}
-                      style={{ background: bg, color: fg, border: isOpen ? `2px solid ${fg}` : '2px solid transparent', borderRadius: 12, padding: '10px 12px', textAlign: 'left', cursor: n ? 'pointer' : 'default', font: 'inherit' }}>
+                      style={{ background: bg, color: fg, border: isOpen ? `2px solid ${fg}` : '2px solid transparent', borderRadius: 12, padding: '10px 12px', textAlign: 'left', cursor: n ? 'pointer' : 'default', font: 'inherit', minWidth: 0, gridColumn: k === 'imp' ? '1 / -1' : undefined }}>
                       <div style={{ fontSize: 22, fontWeight: 800, lineHeight: 1.1 }}>{pct(n, tot)}</div>
                       <div style={{ fontSize: 12, fontWeight: 700 }}>{label}</div>
                       <div style={{ fontSize: 11, opacity: .8 }}>{n} / {tot}</div>
                     </button>) })}
                 </div>
-                {open && open.n === r.name && (() => { const list = { dep: r.lateDep, arr: r.lateArr, nb: r.notBackList, pc: r.parcelList, star: r.stars1 }[open.k]; return list && list.length ? (
+                {open && open.n === r.name && (() => { const list = { dep: r.lateDep, arr: r.lateArr, nb: r.notBackList, pc: r.parcelList, imp: r.impList, star: r.stars1 }[open.k]; return list && list.length ? (
                   <div style={{ marginTop: 12, padding: 10, background: 'var(--gray-50, #f9fafb)', borderRadius: 8, fontSize: 12, maxHeight: 220, overflow: 'auto' }}>
                     {open.k === 'dep' && list.map((x, i) => <div key={i}>{fr(x.day)} — <b>{x.code}</b> : créneau {x.slot}, départ {x.real} (+{x.d} min)</div>)}
                     {open.k === 'arr' && list.map((x, i) => <div key={i}>{fr(x.day)} — <b>{x.code}</b> : créneau {x.slot}, premier scan {x.real} (+{x.d} min)</div>)}
                     {open.k === 'nb' && list.map((x, i) => <div key={i}>{fr(x.day)} — <b>{x.code}</b> : {x.back}</div>)}
                     {open.k === 'star' && list.map((x, i) => <div key={i} style={{ marginBottom: 6 }}>{fr(x.day)} — <b>{x.code}</b> · tâche {x.ref || '—'}{x.bps.length ? <> · BP : {x.bps.join(', ')}</> : null}{x.comment ? <div style={{ color: 'var(--gray-500)', fontStyle: 'italic' }}>« {x.comment} »</div> : null}</div>)}
                     {open.k === 'pc' && <div style={{ marginBottom: 6 }}><button type="button" className="btn btn-secondary" style={{ fontSize: 12, padding: '3px 10px' }} onClick={() => goParcels(r.name)}>Voir dans « Colis non rapatriés »</button></div>}
+                    {open.k === 'imp' && list.map((x, i) => <div key={i}>{fr(x.day)} — <b>{x.code}</b> : BP {x.bp}</div>)}
                     {open.k === 'pc' && list.map((x, i) => <div key={i}>{fr(x.day)} — <b>{x.code}</b> : BP {x.bp}</div>)}
                   </div>) : null })()}
               </div>
