@@ -35,10 +35,8 @@ let checked = {}
 try { checked = JSON.parse(fs.readFileSync(CD_FILE, 'utf8')) } catch {}
 const saveChecked = () => { const lim = Date.now() - 3 * 864e5; for (const k of Object.keys(checked)) if (checked[k] < lim) delete checked[k]; try { fs.writeFileSync(CD_FILE, JSON.stringify(checked)) } catch {} }
 const sansFiltre = (sans || []).filter(g => !(checked[g.id] > Date.now() - COOLDOWN_MS)).slice(0, 6)
-// LECTURE automatique (n° de réception, colis, manquants) ; MISE À JOUR REFLEX (dates transporteur) seulement sur lancement manuel (DECLARE_REFLEX=1)
-const DECLARE = process.env.DECLARE_REFLEX === '1'
-if (!DECLARE && (demandes || []).length) console.log(`${demandes.length} déclaration(s) en attente de lancement manuel (run-declarations.sh)`)
-const aDeclarer = DECLARE ? (demandes || []) : []
+// LECTURE automatique (n° de réception, colis, manquants) ; MISE À JOUR REFLEX (dates transporteur) UNIQUEMENT pour les lignes sur lesquelles le bouton « Déclarer » a été cliqué (decl_reflex_statut = 'demande')
+const aDeclarer = demandes || []
 const ids = new Set(aDeclarer.map(g => g.id))
 const todo = [...aDeclarer.map(g => ({ g, decl: true })), ...sansFiltre.filter(g => !ids.has(g.id)).map(g => ({ g, decl: false }))]
 if (!todo.length) { console.log('Aucun groupage à traiter'); process.exit(0) }

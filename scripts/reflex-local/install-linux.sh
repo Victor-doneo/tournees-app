@@ -74,17 +74,7 @@ curl -fsSL https://raw.githubusercontent.com/Victor-doneo/tournees-app/main/scri
 node --env-file=.env reflex-groupages.mjs
 RUN2
 chmod +x "$DIR/run-groupages.sh"; chown "$USER_SVC":"$USER_SVC" "$DIR/run-groupages.sh"
-# Mise à jour REFLEX des déclarations (dates transporteur) : LANCEMENT MANUEL UNIQUEMENT : sudo -u superflash /opt/superflash-reflex/run-declarations.sh
-cat > "$DIR/run-declarations.sh" <<'RUN4'
-#!/usr/bin/env bash
-cd /opt/superflash-reflex
-exec 9>.lock; flock -n 9 || { echo "$(date '+%F %T') déjà en cours : réessayez dans 2 minutes"; exit 0; }
-echo "=== déclarations REFLEX $(date '+%F %T') ==="
-curl -fsSL "https://raw.githubusercontent.com/Victor-doneo/tournees-app/main/scripts/reflex-groupages.mjs?t=$(date +%s)" -o reflex-groupages.mjs || echo "téléchargement impossible : version précédente utilisée"
-DECLARE_REFLEX=1 node --env-file=.env reflex-groupages.mjs
-RUN4
-chmod +x "$DIR/run-declarations.sh"; chown "$USER_SVC":"$USER_SVC" "$DIR/run-declarations.sh"
-# Kizeo : déclaration « 04 - Envoi CMR » des groupages dont la partie REFLEX est faite. LANCEMENT MANUEL UNIQUEMENT (pas de planification) : sudo -u superflash /opt/superflash-reflex/run-kizeo.sh
+# Kizeo : déclaration « 04 - Envoi CMR » des groupages dont la partie REFLEX est faite. Ne traite QUE les lignes sur lesquelles le bouton « Déclarer » a été cliqué
 cat > "$DIR/run-kizeo.sh" <<'RUN3'
 #!/usr/bin/env bash
 cd /opt/superflash-reflex
@@ -102,6 +92,7 @@ cat > /etc/cron.d/superflash-reflex <<CRON
 SHELL=/bin/bash
 */5 7-19 * * 1-6 $USER_SVC $DIR/run-reflex.sh >> /var/log/superflash-reflex.log 2>&1
 */3 7-19 * * 1-6 $USER_SVC $DIR/run-groupages.sh >> /var/log/superflash-reflex.log 2>&1
+*/3 7-19 * * 1-6 $USER_SVC $DIR/run-kizeo.sh >> /var/log/superflash-reflex.log 2>&1
 CRON
 chmod 644 /etc/cron.d/superflash-reflex
 cat > /etc/logrotate.d/superflash-reflex <<LR
