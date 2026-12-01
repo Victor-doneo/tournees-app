@@ -74,6 +74,16 @@ curl -fsSL https://raw.githubusercontent.com/Victor-doneo/tournees-app/main/scri
 node --env-file=.env reflex-groupages.mjs
 RUN2
 chmod +x "$DIR/run-groupages.sh"; chown "$USER_SVC":"$USER_SVC" "$DIR/run-groupages.sh"
+# Kizeo : déclaration « 04 - Envoi CMR » des groupages dont la partie REFLEX est faite (même verrou : un seul navigateur à la fois)
+cat > "$DIR/run-kizeo.sh" <<'RUN3'
+#!/usr/bin/env bash
+cd /opt/superflash-reflex
+exec 9>.lock; flock -n 9 || { echo "$(date '+%F %T') déjà en cours"; exit 0; }
+echo "=== kizeo $(date '+%F %T') ==="
+curl -fsSL "https://raw.githubusercontent.com/Victor-doneo/tournees-app/main/scripts/kizeo-declarer.mjs?t=$(date +%s)" -o kizeo-declarer.mjs || echo "téléchargement du script impossible : version précédente utilisée"
+node --env-file=.env kizeo-declarer.mjs
+RUN3
+chmod +x "$DIR/run-kizeo.sh"; chown "$USER_SVC":"$USER_SVC" "$DIR/run-kizeo.sh"
 touch /var/log/superflash-reflex.log; chown "$USER_SVC":"$USER_SVC" /var/log/superflash-reflex.log
 
 # Toutes les 5 min de 7h à 20h (heure de Paris), du lundi au samedi : le script s'arrête aussitôt s'il n'y a rien à traiter,
@@ -82,6 +92,7 @@ cat > /etc/cron.d/superflash-reflex <<CRON
 SHELL=/bin/bash
 */5 7-19 * * 1-6 $USER_SVC $DIR/run-reflex.sh >> /var/log/superflash-reflex.log 2>&1
 */3 7-19 * * 1-6 $USER_SVC $DIR/run-groupages.sh >> /var/log/superflash-reflex.log 2>&1
+*/3 7-19 * * 1-6 $USER_SVC $DIR/run-kizeo.sh >> /var/log/superflash-reflex.log 2>&1
 CRON
 chmod 644 /etc/cron.d/superflash-reflex
 cat > /etc/logrotate.d/superflash-reflex <<LR
