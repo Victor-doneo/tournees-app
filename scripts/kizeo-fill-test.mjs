@@ -55,17 +55,20 @@ try {
   await essai('manquants', async () => { await page.locator('#field-avez_vous_des_manquants_indi').fill(MANQ, T) })
   // — Photo
   await essai('zone photo', async () => { await page.getByText('Photo CMR', { exact: true }).first().click(T); await sleep(1500) })
-  log('\nAprès clic sur « Photo CMR » (éléments) :', JSON.stringify((await visible(40))), '| champs fichier :', await page.locator('input[type=file]').count())
-  const fi = page.locator('input[type=file]').first()
-  if (await fi.count()) { await fi.setInputFiles(imgPath).then(() => log('photo : setInputFiles OK')).catch(e => log('photo impossible :', e.message.split('\n')[0])) } else log('photo : aucun champ fichier (la zone photo doit être cliquée pour le créer)')
-  await sleep(3000)
-  // — Choix Oui/Non : on affiche la structure HTML de chaque groupe avant de cliquer
-  for (const [titre, valeur] of [["Plomb identique", 'OUI'], ['Le camion est-il arrivé plombé', 'Oui']]) {
-    const bloc = page.locator('div,li,fieldset').filter({ hasText: titre }).last()
-    log(`\nHTML du bloc « ${titre} » :`, ((await bloc.evaluate(e => e.outerHTML).catch(() => '')) || '').replace(/\s+/g, ' ').slice(0, 900))
-    const cand = bloc.getByText(valeur, { exact: true }).first()
-    if (await cand.count()) { await cand.click().then(() => log(`« ${titre} » = ${valeur} cliqué`)).catch(e => log(`clic ${titre} impossible :`, e.message.split('\n')[0])) } else log(`« ${titre} » : choix ${valeur} introuvable`)
-    await sleep(800)
+  await essai('photo via Galerie', async () => {
+    const [fc] = await Promise.all([page.waitForEvent('filechooser', { timeout: 8000 }), page.getByText('Galerie', { exact: true }).first().click(T)])
+    await fc.setFiles(imgPath); log('photo : fichier remis au sélecteur'); await sleep(5000)
+  })
+  log('Après sélection de la photo (éléments) :', JSON.stringify((await visible(40))), '| vignettes :', await page.evaluate(() => [...document.querySelectorAll('img')].filter(e => e.offsetParent).length))
+  await essai('validation photo (OK)', async () => { await page.getByText('OK', { exact: true }).first().click(T); await sleep(3000) })
+  // — Choix Oui/Non : blocs #sub-for-<champ>, éléments <span> au libellé exact
+  for (const [champ, valeur] of [['plomb_identique_a_l_attendu_c', 'OUI'], ['le_camion_est_il_arrive_plomb', 'Oui']]) {
+    await essai(`choix ${champ}`, async () => {
+      const bloc = page.locator(`#sub-for-${champ}`)
+      log(`\nHTML du bloc ${champ} :`, ((await bloc.evaluate(e => e.outerHTML).catch(() => '')) || '').replace(/\s+/g, ' ').slice(0, 700))
+      await bloc.locator('span', { hasText: new RegExp(`^${valeur}$`) }).first().click(T); await sleep(1000)
+      log(`${champ} = ${valeur} cliqué`)
+    })
   }
   // — Relecture finale
   const final = await page.evaluate(() => ({
