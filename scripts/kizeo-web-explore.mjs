@@ -21,7 +21,7 @@ try {
   console.log('mdp', await f(/pass|mdp/i, KIZEO_PASSWORD), 'user', await f(/user|login|ident|mail|email/i, KIZEO_USER))
   await page.keyboard.press('Enter'); await sleep(6000); await shot('2-apres-connexion'); await dump('après connexion')
   // Étape 3 : le formulaire « 04 - Envoi CMR » (id 884501) est une web-app que l'on ouvre directement. RIEN n'est rempli ni envoyé.
-  await page.goto('https://forms.kizeo.com/webapp/webapp/index.php?lang=fr&formId=884501&planningStart=&planningEnd=&draftEnabled=false#new', { waitUntil: 'domcontentloaded', timeout: 60000 }); await sleep(10000)
+  await page.goto(`https://forms.kizeo.com/webapp/webapp/index.php?lang=fr&formId=${process.env.FORM_ID || 884501}&planningStart=&planningEnd=&draftEnabled=false#new`, { waitUntil: 'domcontentloaded', timeout: 60000 }); await sleep(10000)
   await shot('9-webapp'); console.log('URL :', page.url(), '| titre :', await page.title().catch(() => ''))
   const champs = await page.evaluate(() => [...document.querySelectorAll('input,textarea,select,[role=combobox],[contenteditable=true],button')].filter(e => e.offsetParent || e.type === 'file').map(e => { const lab = e.closest('[class*=field],[class*=question],.form-group,li,div')?.innerText?.trim().replace(/\s+/g, ' ').slice(0, 70) || ''; return `${e.tagName.toLowerCase()}#${e.id} type=${e.type || ''} name=${e.name || ''} class=${(e.className || '').toString().slice(0, 40)} ph=${e.placeholder || ''} | ${lab}` }))
   console.log('\nCHAMPS DU FORMULAIRE (' + champs.length + ') :'); console.log(champs.join('\n'))
