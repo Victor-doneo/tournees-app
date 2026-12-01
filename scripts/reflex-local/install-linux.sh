@@ -74,7 +74,7 @@ curl -fsSL https://raw.githubusercontent.com/Victor-doneo/tournees-app/main/scri
 node --env-file=.env reflex-groupages.mjs
 RUN2
 chmod +x "$DIR/run-groupages.sh"; chown "$USER_SVC":"$USER_SVC" "$DIR/run-groupages.sh"
-# Kizeo : déclaration « 04 - Envoi CMR » des groupages dont la partie REFLEX est faite (même verrou : un seul navigateur à la fois)
+# Kizeo : déclaration « 04 - Envoi CMR » des groupages dont la partie REFLEX est faite. LANCEMENT MANUEL UNIQUEMENT (pas de planification) : sudo -u superflash /opt/superflash-reflex/run-kizeo.sh
 cat > "$DIR/run-kizeo.sh" <<'RUN3'
 #!/usr/bin/env bash
 cd /opt/superflash-reflex
@@ -92,7 +92,6 @@ cat > /etc/cron.d/superflash-reflex <<CRON
 SHELL=/bin/bash
 */5 7-19 * * 1-6 $USER_SVC $DIR/run-reflex.sh >> /var/log/superflash-reflex.log 2>&1
 */3 7-19 * * 1-6 $USER_SVC $DIR/run-groupages.sh >> /var/log/superflash-reflex.log 2>&1
-*/3 7-19 * * 1-6 $USER_SVC $DIR/run-kizeo.sh >> /var/log/superflash-reflex.log 2>&1
 CRON
 chmod 644 /etc/cron.d/superflash-reflex
 cat > /etc/logrotate.d/superflash-reflex <<LR
