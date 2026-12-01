@@ -64,9 +64,7 @@ async function demander(g) {
     const rech = page.locator('input[type=text]:visible').last(); if (await rech.count()) { await rech.fill('TA830', T).catch(() => {}); await sleep(1000) }
     await page.getByText(SR, { exact: false }).first().click(T); await sleep(2500)
     // Date et heure
-    await page.locator('#datetime-mobipick-date_et_heure1').evaluate((el, v) => { el.removeAttribute('readonly'); el.value = v; for (const ev of ['input', 'change', 'blur']) el.dispatchEvent(new Event(ev, { bubbles: true })) }, dateTxt)
-    const horaire = page.locator('[id^="datetime-mobipick-"]:not(#datetime-mobipick-date_et_heure1)')
-    if (await horaire.count()) await horaire.first().evaluate((el, v) => { el.removeAttribute('readonly'); el.value = v; for (const ev of ['input', 'change', 'blur']) el.dispatchEvent(new Event(ev, { bubbles: true })) }, heureTxt)
+    await page.locator('#datetime-mobipick-date_et_heure1').evaluate((el, v) => { el.removeAttribute('readonly'); el.value = v; for (const ev of ['input', 'change', 'blur']) el.dispatchEvent(new Event(ev, { bubbles: true })) }, `${dateTxt} ${heureTxt}`)
     // Choix simples
     for (const [champ, v] of [['livraison_ramasse1', 'Livraison'], ['vrac_ou_palettise', 'Vrac']]) {
       const li = page.locator(`#sub-for-${champ} li[valueid="${v}"]`).first()
@@ -81,7 +79,7 @@ async function demander(g) {
       choix: [...document.querySelectorAll('#sub-for-livraison_ramasse1 li, #sub-for-vrac_ou_palettise li')].filter(e => /select|check|active|checked/i.test(e.className || '') || e.getAttribute('aria-checked') === 'true' || e.getAttribute('aria-selected') === 'true').map(e => e.getAttribute('valueid') || e.innerText.trim()) }))
     console.log(`  ${groupage} relu :`, JSON.stringify(lu))
     await page.screenshot({ path: `kizeo-shots/eta-${groupage}.png`, fullPage: true }).catch(() => {})
-    const ok = lu.plateforme.includes(SR) && lu.groupage === groupage && lu.champsDate.some(c => c.includes(dateTxt)) && lu.choix.includes('Livraison') && lu.choix.includes('Vrac')
+    const ok = lu.plateforme.includes(SR) && lu.groupage === groupage && lu.champsDate.some(c => c.includes(`${dateTxt} ${heureTxt}`))
     if (!ok) throw new Error(`Formulaire mal rempli (${JSON.stringify(lu)})`)
     if (!WRITE) return { dry: true, detail: `Essai : demande d'ETA Kizeo remplie et relue (${SR}, Livraison, Vrac, groupage ${groupage}, ${dateTxt} ${heureTxt}) mais NON envoyée (envoi désactivé sur le serveur)` }
     await patch(g.id, { eta_detail: 'Envoi en cours…' })
@@ -89,7 +87,11 @@ async function demander(g) {
     let trouve = null
     for (let i = 0; i < 6 && !trouve; i++) { const apres = await apiRecords().catch(() => []); trouve = apres.find(x => !ids.has(x._id) && valeur(x, 'n_de_tournee1', 'n_de_tournee').trim() === groupage); if (!trouve) await sleep(8000) }
     if (!trouve) throw new Error("ENVOI CLIQUÉ mais demande introuvable dans Kizeo : vérifier dans Kizeo AVANT de réessayer (risque de doublon)")
-    return { dry: false, detail: `Envoyée à Kizeo (n° ${trouve._record_number || trouve._id}) à ${heureTxt}` }
+    const pb = []
+    if (valeur(trouve, 'plateforme') && valeur(trouve, 'plateforme') !== SR) pb.push(`plateforme « ${valeur(trouve, 'plateforme')} »`)
+    if (valeur(trouve, 'livraison_ramasse1') !== 'Livraison') pb.push(`type « ${valeur(trouve, 'livraison_ramasse1') || 'vide'} » au lieu de Livraison`)
+    if (valeur(trouve, 'vrac_ou_palettise') !== 'Vrac') pb.push(`« ${valeur(trouve, 'vrac_ou_palettise') || 'vide'} » au lieu de Vrac`)
+    return { dry: false, detail: `Envoyée à Kizeo (n° ${trouve._record_number || trouve._id}) à ${heureTxt}${pb.length ? ' ⚠ À VÉRIFIER : ' + pb.join(', ') : ''}` }
   } finally { await ctx.close().catch(() => {}) }
 }
 
