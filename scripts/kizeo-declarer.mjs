@@ -85,11 +85,15 @@ async function declarer(g) {
     await page.getByText('Photo CMR', { exact: true }).first().click(T); await sleep(1500)
     await page.getByText('Galerie', { exact: true }).first().click({ timeout: 4000, noWaitAfter: true }); await sleep(2500)
     await page.locator('input[type=file]').last().setInputFiles(imgPath, { timeout: 10000 }); await sleep(6000)
-    // Refermer la fenêtre photo : le « OK » VISIBLE de la barre de commandes (il existe d'autres « OK » cachés pour d'autres types de champs)
+    // Refermer la fenêtre photo : le « OK » VISIBLE de la barre de commandes, puis (si l'écran transparent « win-clickeater » recouvre encore la page) Échap, puis clic hors de la fenêtre
+    const couvertPar = () => page.evaluate(() => { const b = document.querySelector('#button-sendtosending'); if (!b) return 'bouton introuvable'; const r = b.getBoundingClientRect(); const e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return e && (e === b || b.contains(e)) ? null : `${e ? e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + '.' + String(e.className || '').slice(0, 40) : 'rien'}` })
     const okBtn = page.locator('button[role=menuitem]:visible, .win-command:visible').filter({ hasText: /^\s*OK\s*$/ }).first()
     if (await okBtn.count()) await okBtn.click({ timeout: 5000 }).catch(e => console.log('  OK photo : clic impossible', e.message.split('\n')[0]))
-    else await page.getByText('OK', { exact: true }).last().click({ timeout: 4000 }).catch(() => {})
-    await sleep(2500)
+    await sleep(2000)
+    for (const [nom, agir] of [['Échap', () => page.keyboard.press('Escape')], ['clic hors fenêtre', () => page.mouse.click(8, 8)], ['Échap (2)', () => page.keyboard.press('Escape')]]) {
+      if (!(await couvertPar())) break
+      console.log(`  bouton Envoyer encore recouvert : essai « ${nom} »`); await agir().catch(() => {}); await sleep(1800)
+    }
     // relecture
     const lu = await page.evaluate(() => ({
       sr: document.querySelector('#field-sr')?.innerText?.trim(), date: document.querySelector('#datetime-mobipick-date')?.value, tournee: document.querySelector('#field-n_de_tournee')?.value,
@@ -100,8 +104,11 @@ async function declarer(g) {
     if (!ok) throw new Error(`Formulaire mal rempli (${JSON.stringify(lu)})`)
     await page.screenshot({ path: `kizeo-shots/rempli-${g.groupage}.png`, fullPage: true }).catch(() => {})
     // Le bouton « Envoyer » doit être au premier plan (rien ne le recouvre) : vérifié aussi en essai, sans cliquer
-    const couvert = await page.evaluate(() => { const b = document.querySelector('#button-sendtosending'); if (!b) return 'bouton introuvable'; const r = b.getBoundingClientRect(); const e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return e && (e === b || b.contains(e)) ? null : `recouvert par ${e ? e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + '.' + String(e.className || '').slice(0, 50) : 'rien (hors écran)'}` })
-    if (couvert) throw new Error(`Bouton Envoyer inaccessible : ${couvert}`)
+    const couvert = await couvertPar()
+    if (couvert) {
+      const flot = await page.evaluate(() => [...document.querySelectorAll('.win-flyout,.win-menu,.win-contentdialog,[role=dialog],[role=menu],.win-overlay')].filter(e => e.offsetParent || getComputedStyle(e).display !== 'none').map(e => `${e.tagName.toLowerCase()}${e.id ? '#' + e.id : ''}.${String(e.className || '').slice(0, 40)} « ${(e.innerText || '').trim().replace(/\s+/g, ' ').slice(0, 50)} »`).slice(0, 5))
+      throw new Error(`Bouton Envoyer inaccessible : recouvert par ${couvert}. Fenêtres ouvertes : ${JSON.stringify(flot)}`)
+    }
     if (!WRITE) return { dry: true, detail: `Essai : formulaire Kizeo rempli et relu (SR, date ${date}, tournée ${g.groupage}, ${manq} manquant(s), photo${manq ? ' + page BP' : ''}) mais NON envoyé (envoi désactivé sur le serveur)` }
     // ENVOI
     await patch(g.id, { decl_kizeo_detail: 'Envoi en cours…' })
