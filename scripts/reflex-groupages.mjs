@@ -19,10 +19,17 @@ if (e1) { console.log('Lecture groupages impossible :', e1.message); process.exi
 const since = iso(new Date(Date.now() - 14 * 864e5))
 const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(new Date()) // la réception n'existe dans REFLEX qu'à partir du jour de chargement
 const since4 = iso(new Date(Date.now() - 4 * 864e5))
-const qSans = cols => sb.from('groupages').select('*').or(`numero_reception.is.null,${cols}and(manquants_nb.is.null,date_chargement.gte.${since4}),and(manquants_nb.gt.0,manquants_bp.is.null),and(manquants_nb.gt.0,manquants_bp.eq.{})`).gte('date_chargement', since).lte('date_chargement', today).order('date_chargement', { ascending: false }).limit(40)
+const qSans = cols => sb.from('groupages').select('*').or(`numero_reception.is.null,${cols}and(manquants_nb.is.null,date_chargement.gte.${since4})`).gte('date_chargement', since).lte('date_chargement', today).order('date_chargement', { ascending: false }).limit(40)
 let { data: sans, error: e2 } = await qSans('colis_attendus.is.null,')
 if (e2) { console.log('colonne colis_attendus absente (migration supabase_migration_groupages_colis.sql à lancer) :', e2.message); ({ data: sans } = await qSans('')) }
 // Un groupage déjà contrôlé il y a moins de 25 min n'est pas relu (sinon le navigateur serait occupé en permanence et bloquerait les autres contrôles REFLEX)
+// Manquants connus mais BP jamais relevés : requête séparée (tri côté script, plus fiable qu'un filtre sur tableau)
+{
+  const { data: sansBp, error: e3 } = await sb.from('groupages').select('*').gt('manquants_nb', 0).gte('date_chargement', since).lte('date_chargement', today).limit(40)
+  if (e3) console.log('Lecture des manquants sans BP impossible :', e3.message)
+  else { const vus = new Set((sans || []).map(x => x.id)); for (const x of sansBp || []) if (!(x.manquants_bp || []).length && !vus.has(x.id)) { sans = [...(sans || []), x]; vus.add(x.id) } }
+}
+if (e2) console.log('Recherche des groupages à compléter : erreur', e2.message)
 const CD_FILE = 'groupages-checked.json', COOLDOWN_MS = 25 * 60 * 1000
 let checked = {}
 try { checked = JSON.parse(fs.readFileSync(CD_FILE, 'utf8')) } catch {}
