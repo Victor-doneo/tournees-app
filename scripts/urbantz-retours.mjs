@@ -23,11 +23,15 @@ process.on('uncaughtException', e => { report(false, e?.message || e).finally(()
 // Codes de tournées de l'application (rapprochement facultatif avec le nom Urbantz)
 const { data: dRow } = await sb.from('delivery_dates').select('id').eq('delivery_date', day).maybeSingle()
 let codes = []
+const aliasOf = new Map() // nom Urbantz (ex. SO04) -> code de l'application (ex. AD06)
 // Livraisons contre reprise du jour (onglet Reprises, issues des PDF), hors DEA : un BL « X » livré doit ressortir en collecté sous « 7X »
 const lcr = new Set()
 const lcrReception = new Map() // n° de réception REFLEX déjà trouvé à l'import du PDF
 if (dRow) {
-  const { data } = await sb.from('tours').select('name, tours_references(name)').eq('delivery_date_id', dRow.id); codes = (data || []).map(t => t.tours_references?.name || t.name)
+  let { data, error: te } = await sb.from('tours').select('name, tours_references(name, urbantz_alias)').eq('delivery_date_id', dRow.id)
+  if (te) ({ data } = await sb.from('tours').select('name, tours_references(name)').eq('delivery_date_id', dRow.id)) // colonne urbantz_alias absente : migration non lancée
+  codes = (data || []).map(t => t.tours_references?.name || t.name)
+  for (const t of data || []) for (const a of String(t.tours_references?.urbantz_alias || '').split(/[,;\s]+/).filter(Boolean)) aliasOf.set(a.toUpperCase(), t.tours_references?.name || t.name)
   const { data: ps, error: pe } = await sb.from('parcels').select('barcode, dea, tours!inner(delivery_date_id)').eq('exclusion_reason', 'Livraison contre reprise').eq('tours.delivery_date_id', dRow.id)
   if (pe) throw pe
   for (const p of ps || []) if (!p.dea && p.barcode) lcr.add(String(p.barcode).trim())
@@ -37,7 +41,10 @@ if (dRow) {
 console.log(`${lcr.size} livraisons contre reprise dans l'application pour le ${day}`)
 const matchCode = name => {
   const n = String(name || '').toUpperCase().replace(/^TA830CAMION/, '')
-  return [...codes].sort((a, b) => b.length - a.length).find(c => { const i = n.indexOf(String(c).toUpperCase()); return i >= 0 && !/\d/.test(n[i + String(c).length] || '') }) || null
+  const direct = [...codes].sort((a, b) => b.length - a.length).find(c => { const i = n.indexOf(String(c).toUpperCase()); return i >= 0 && !/\d/.test(n[i + String(c).length] || '') })
+  if (direct) return direct
+  for (const [a, c] of [...aliasOf].sort((x, y) => y[0].length - x[0].length)) { const i = n.indexOf(a); if (i >= 0 && !/\d/.test(n[i + a.length] || '')) return c }
+  return null
 }
 
 const browser = await chromium.launch()
@@ -358,11 +365,15 @@ await purgeFailedCollect()
   for (const [d, ls] of byDate) {
     const { data: dd } = await sb.from('delivery_dates').select('id').eq('delivery_date', d).maybeSingle()
     if (!dd) continue
-    const { data: tt } = await sb.from('tours').select('name, tours_references(name)').eq('delivery_date_id', dd.id)
+    let { data: tt, error: tte } = await sb.from('tours').select('name, tours_references(name, urbantz_alias)').eq('delivery_date_id', dd.id)
+    if (tte) ({ data: tt } = await sb.from('tours').select('name, tours_references(name)').eq('delivery_date_id', dd.id))
     const dayCodes = (tt || []).map(t => t.tours_references?.name || t.name)
+    const dayAlias = new Map()
+    for (const t of tt || []) for (const a of String(t.tours_references?.urbantz_alias || '').split(/[,;\s]+/).filter(Boolean)) dayAlias.set(a.toUpperCase(), t.tours_references?.name || t.name)
     for (const l of ls) {
       const n = String(l.round_name || '').toUpperCase().replace(/^TA830CAMION/, '')
-      const c = [...dayCodes].sort((a, b) => b.length - a.length).find(c => { const i = n.indexOf(String(c).toUpperCase()); return i >= 0 && !/\d/.test(n[i + String(c).length] || '') })
+      let c = [...dayCodes].sort((a, b) => b.length - a.length).find(c => { const i = n.indexOf(String(c).toUpperCase()); return i >= 0 && !/\d/.test(n[i + String(c).length] || '') })
+      if (!c) for (const [a, code] of dayAlias) { const i = n.indexOf(a); if (i >= 0 && !/\d/.test(n[i + a.length] || '')) { c = code; break } }
       if (c) { if (!DRY_RUN) await sb.from('return_labels').update({ tour_code: c }).eq('id', l.id); fixed++ }
     }
   }
