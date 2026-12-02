@@ -106,6 +106,17 @@ node --env-file=.env urbantz-$J.mjs
 RUN5
 chmod +x "$DIR/run-urbantz-$J.sh"; chown "$USER_SVC":"$USER_SVC" "$DIR/run-urbantz-$J.sh"
 done
+# « MAJ Urbantz » (bouton de Colis non rapatriés) : toutes les 2 min, si des demandes sont en attente, on lance une lecture Urbantz
+cat > "$DIR/run-urbantz-maj.sh" <<'RUN6'
+#!/usr/bin/env bash
+cd /opt/superflash-reflex
+exec 8>.maj.lock; flock -n 8 || exit 0
+curl -fsSL "https://raw.githubusercontent.com/Victor-doneo/tournees-app/main/scripts/urbantz-recheck-pending.mjs?t=$(date +%s)" -o urbantz-recheck-pending.mjs || true
+node --env-file=.env urbantz-recheck-pending.mjs || exit 0
+echo "=== maj-urbantz $(date '+%F %T') : demandes en attente ==="
+/opt/superflash-reflex/run-urbantz-retours.sh
+RUN6
+chmod +x "$DIR/run-urbantz-maj.sh"; chown "$USER_SVC":"$USER_SVC" "$DIR/run-urbantz-maj.sh"
 touch /var/log/superflash-reflex.log; chown "$USER_SVC":"$USER_SVC" /var/log/superflash-reflex.log
 
 # Toutes les 5 min de 7h à 20h (heure de Paris), du lundi au samedi : le script s'arrête aussitôt s'il n'y a rien à traiter,
@@ -118,6 +129,7 @@ SHELL=/bin/bash
 30,33 10 * * 1-6 $USER_SVC $DIR/run-eta.sh >> /var/log/superflash-reflex.log 2>&1
 7,27,47 10-20 * * 1-6 $USER_SVC $DIR/run-urbantz-retours.sh >> /var/log/superflash-reflex.log 2>&1
 12,42 10-14 * * 1-6 $USER_SVC $DIR/run-urbantz-import.sh >> /var/log/superflash-reflex.log 2>&1
+*/2 10-20 * * 1-6 $USER_SVC $DIR/run-urbantz-maj.sh >> /var/log/superflash-reflex.log 2>&1
 CRON
 chmod 644 /etc/cron.d/superflash-reflex
 cat > /etc/logrotate.d/superflash-reflex <<LR

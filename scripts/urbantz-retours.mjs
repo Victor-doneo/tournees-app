@@ -116,7 +116,11 @@ try {
     const { data: pd, error: pde } = await sb.from('return_labels').select('task_date').eq('reason', 'Livraison impossible').lt('task_date', day).gte('task_date', fromD)
       .or('received_at.is.null,reflex_recv_status.is.null,reflex_recv_status.not.in.(receptionne,livre)')
     if (pde) console.log('Jours précédents : requête en erreur :', pde.message)
-    const prevList = [...new Set((pd || []).map(r => r.task_date))].sort().slice(-7)
+    // Relectures demandées par le bouton « MAJ Urbantz » (Colis non rapatriés) : ces jours-là sont relus quel que soit leur âge
+    const { data: dem, error: dme } = await sb.from('return_labels').select('task_date').not('urbantz_recheck_at', 'is', null).is('received_at', null).lt('task_date', day)
+    if (dme && !/urbantz_recheck_at/.test(dme.message)) console.log('Relectures demandées : requête en erreur :', dme.message)
+    const prevList = [...new Set([...(pd || []).map(r => r.task_date).sort().slice(-7), ...(dem || []).map(r => r.task_date).sort().slice(-10)])].sort()
+    if (dem?.length) console.log(`Relecture demandée par l'application pour : ${[...new Set(dem.map(r => r.task_date))].sort().join(', ')}`)
     console.log(`Jours précédents à relire (depuis ${fromD}) : ${prevList.length ? prevList.join(', ') : 'aucun'}`)
     for (const d of prevList) {
       try {
@@ -355,6 +359,11 @@ if (rows.size) {
 }
 if (tasks.size) await resolveLabels(day, new Set([...rows.values()].filter(r => r.reason === 'Livraison impossible').map(r => r.barcode)))
 for (const x of prevDays) await resolveLabels(x.d, x.nd)
+// Demandes « MAJ Urbantz » : soldées pour les jours effectivement relus (les autres restent en attente)
+if (!DRY_RUN && prevDays.length) {
+  const { error: ce } = await sb.from('return_labels').update({ urbantz_recheck_at: null, urbantz_checked_at: new Date().toISOString() }).in('task_date', prevDays.map(x => x.d)).not('urbantz_recheck_at', 'is', null)
+  if (ce && !/urbantz_(recheck|checked)_at/.test(ce.message)) console.log('Demandes MAJ Urbantz : solde impossible :', ce.message)
+}
 await purgeFailedCollect()
 // Rattrapage : étiquettes sans tournée reconnue (tournée importée dans l'application après leur lecture) -> on retente le rapprochement
 {

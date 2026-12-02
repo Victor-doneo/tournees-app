@@ -30,6 +30,7 @@ export default function ColisNonRapatries() {
   const { profile } = useAuth()
   const [recheckMsg, setRecheckMsg] = useState('')
   const [rechecking, setRechecking] = useState(false)
+  const [majBusy, setMajBusy] = useState(false)
   const [params] = useSearchParams()
   const [supplier, setSupplier] = useState(params.get('supplier') || '')
   const [q, setQ] = useState('')
@@ -42,9 +43,10 @@ export default function ColisNonRapatries() {
       const t = await fetchAll(() => supabase.from('tours')
         .select('id, name, tours_references(name, name_supplier), delivery_dates!inner(delivery_date)')
         .gte('delivery_dates.delivery_date', FROM).lt('delivery_dates.delivery_date', today).order('id'))
-      const l = await fetchAll(() => supabase.from('return_labels')
-        .select('id, task_date, tour_code, round_name, barcode, reason, received_at, reflex_recv_status, reflex_recv_checked_at')
+      const selL = cols => fetchAll(() => supabase.from('return_labels').select(cols)
         .gte('task_date', FROM).lt('task_date', today).is('received_at', null).order('id'))
+      const BASE = 'id, task_date, tour_code, round_name, barcode, reason, received_at, reflex_recv_status, reflex_recv_checked_at'
+      let l; try { l = await selL(BASE + ', urbantz_recheck_at') } catch { l = await selL(BASE) } // colonne absente : migration Urbantz non lancée
       setTours(t); setLabels(l)
     } catch (e) { setError(e.message || String(e)) }
     setLoading(false)
@@ -77,6 +79,16 @@ export default function ColisNonRapatries() {
     const { data, error: e } = await supabase.rpc('request_reflex_recheck', { p_ids: shown.map(l => l.id) })
     setRechecking(false)
     setRecheckMsg(e ? `Erreur : ${e.message} (migration supabase_migration_reflex_recheck.sql lancée ?)` : `${data ?? shown.length} colis mis en file : REFLEX les revérifie au prochain passage (toutes les 5 min, ~25 BP par passage). Recharge la page dans quelques minutes.`)
+  }
+  async function majUrbantz(ids, label) {
+    if (!ids.length) return
+    setMajBusy(true); setRecheckMsg('')
+    const { data, error: e } = await supabase.rpc('request_urbantz_recheck', { p_ids: ids })
+    setMajBusy(false)
+    if (e) { setRecheckMsg(`Erreur : ${e.message} (migration supabase_migration_urbantz_recheck.sql lancée ?)`); return }
+    const now = new Date().toISOString()
+    setLabels(ls => ls.map(x => ids.includes(x.id) ? { ...x, urbantz_recheck_at: now } : x))
+    setRecheckMsg(`${data ?? ids.length} colis (${label}) : relecture Urbantz demandée. Le serveur la fait dans les 2 minutes : s'il a été livré dans Urbantz, le colis disparaît de la liste. Recharge la page ensuite.`)
   }
   function exportCsv() {
     const esc = v => `"${String(v ?? '').replace(/"/g, '""')}"`
@@ -118,10 +130,13 @@ export default function ColisNonRapatries() {
             <div key={`${g.day}|${g.code}`} className="card" style={{ marginBottom: 10, overflow: 'hidden' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 14px', background: 'var(--gray-50, #f9fafb)', borderBottom: '1px solid var(--gray-200, #e5e7eb)' }}>
                 <div><b>{g.code}</b> · {fr(g.day)} · <span style={{ color: 'var(--gray-500)' }}>{g.supplier}</span></div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <button type="button" className="btn btn-secondary" style={{ fontSize: 12, padding: '2px 8px' }} disabled={majBusy} onClick={() => majUrbantz(g.items.map(x => x.id), g.code)} title="Relire tous les colis de cette tournée dans Urbantz"><RefreshCw size={12} /> MAJ Urbantz</button>
                 <span style={{ fontSize: 12, fontWeight: 700, background: g.items[0].age >= 3 ? '#fee2e2' : '#fef3c7', color: g.items[0].age >= 3 ? '#991b1b' : '#92400e', borderRadius: 999, padding: '2px 10px' }}>{g.items.length} colis · J+{g.items[0].age}</span>
+                </div>
               </div>
-              <div className="table-wrapper"><table><thead><tr><th>BP</th><th>Motif</th><th>REFLEX</th></tr></thead><tbody>
-                {g.items.map(r => <tr key={r.id}><td style={{ fontFamily: 'monospace' }}>{r.barcode}</td><td>{r.reason || '—'}</td><td>{r.reflex_recv_status === 'manquant' || r.reflex_recv_status === 'introuvable' ? `Non réceptionné${r.reflex_recv_checked_at ? ' (contrôlé le ' + new Date(r.reflex_recv_checked_at).toLocaleString('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) + ')' : ''}` : 'Pas encore vérifié'}</td></tr>)}
+              <div className="table-wrapper"><table><thead><tr><th>BP</th><th>Motif</th><th>REFLEX</th><th>Urbantz</th></tr></thead><tbody>
+                {g.items.map(r => <tr key={r.id}><td style={{ fontFamily: 'monospace' }}>{r.barcode}</td><td>{r.reason || '—'}</td><td>{r.reflex_recv_status === 'manquant' || r.reflex_recv_status === 'introuvable' ? `Non réceptionné${r.reflex_recv_checked_at ? ' (contrôlé le ' + new Date(r.reflex_recv_checked_at).toLocaleString('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) + ')' : ''}` : 'Pas encore vérifié'}</td><td>{r.urbantz_recheck_at ? <span style={{ fontSize: 12, color: 'var(--gray-500, #6b7280)' }} title="Relecture demandée, en attente du serveur">Relecture demandée</span> : <button type="button" className="btn btn-secondary" style={{ fontSize: 12, padding: '2px 8px' }} disabled={majBusy} onClick={() => majUrbantz([r.id], r.barcode)} title="Relire ce colis dans Urbantz maintenant"><RefreshCw size={12} /> MAJ Urbantz</button>}</td></tr>)}
               </tbody></table></div>
             </div>
           ))}
