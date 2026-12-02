@@ -56,14 +56,15 @@ export default function Demandes() {
   const [loading, setLoading] = useState(true)
   const [statusFilter, setStatusFilter] = useState('ouverte')
   const [bpSearch, setBpSearch] = useState('')
+  const [assignFilter, setAssignFilter] = useState('all') // all | doneo | partenaire
   const [showCreateModal, setShowCreateModal] = useState(false)
   const [selected, setSelected] = useState(null)
   const [showNotifs, setShowNotifs] = useState(false)
   const [history, setHistory] = useState([])
 
-  const filteredDemandes = bpSearch.trim()
-    ? demandes.filter(d => (d.bp || []).some(bp => bp.toLowerCase().includes(bpSearch.trim().toLowerCase())))
-    : demandes
+  const filteredDemandes = demandes
+    .filter(d => assignFilter === 'all' || (d.assigned_to || 'doneo') === assignFilter)
+    .filter(d => !bpSearch.trim() || (d.bp || []).some(bp => bp.toLowerCase().includes(bpSearch.trim().toLowerCase())))
 
   useEffect(() => { fetchDemandes() }, [statusFilter])
   // Une nouvelle réponse est arrivée : on rafraîchit la liste sans écran de chargement
@@ -199,7 +200,13 @@ export default function Demandes() {
             </button>
           ))}
 
-          <div style={{ position: 'relative', marginLeft: 'auto', width: '260px' }}>
+          <select className="form-input" style={{ width: 'auto' }} value={assignFilter} onChange={e => setAssignFilter(e.target.value)} aria-label="Filtrer par affectation">
+            <option value="all">Toutes les affectations</option>
+            <option value="doneo">{ASSIGN_META.doneo.label}</option>
+            <option value="partenaire">{ASSIGN_META.partenaire.label}</option>
+          </select>
+
+          <div style={{ position: 'relative', marginLeft: 'auto', width: '260px', maxWidth: '100%' }}>
             <Search size={14} style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: 'var(--gray-300)' }} />
             <input
               className="form-input"
@@ -223,7 +230,7 @@ export default function Demandes() {
           ) : filteredDemandes.length === 0 ? (
             <div className="empty-state">
               <ClipboardList size={36} className="empty-state-icon" />
-              <p className="empty-state-title">{bpSearch.trim() ? 'Aucune tâche pour ce BP' : 'Aucune demande'}</p>
+              <p className="empty-state-title">{bpSearch.trim() ? 'Aucune tâche pour ce BP' : assignFilter !== 'all' ? 'Aucune demande avec cette affectation' : 'Aucune demande'}</p>
               <p className="empty-state-sub">
                 {bpSearch.trim() ? 'Vérifiez le numéro et réessayez.' : 'Les demandes créées apparaîtront ici.'}
               </p>
