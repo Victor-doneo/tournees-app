@@ -30,6 +30,9 @@ export default function Groupages() {
   const [from, setFrom] = useState(addDays(today(), -7))
   const [to, setTo] = useState(addDays(today(), 7))
   const [rows, setRows] = useState([])
+  const [showDone, setShowDone] = useState(() => { try { return localStorage.getItem('groupages_show_done') === '1' } catch { return false } }) // lignes entièrement déclarées (REFLEX et Kizeo faits) : masquées par défaut
+  const toggleDone = v => { setShowDone(v); try { localStorage.setItem('groupages_show_done', v ? '1' : '0') } catch { /* ignoré */ } }
+  const isDone = r => r.decl_reflex_statut === 'fait' && r.decl_kizeo_statut === 'fait'
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState('')
@@ -154,6 +157,9 @@ export default function Groupages() {
     await patch(r.id, part === 'reflex' ? { decl_reflex_statut: 'demande', decl_reflex_detail: null } : { decl_kizeo_statut: 'demande', decl_kizeo_detail: null })
   }
 
+  const visibles = showDone ? rows : rows.filter(r => !isDone(r))
+  const masquees = rows.length - rows.filter(r => !isDone(r)).length
+
   return (
     <>
       <div className="page-header">
@@ -162,6 +168,9 @@ export default function Groupages() {
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
             <label style={{ fontSize: 13 }}>Du <input type="date" className="form-input" style={{ width: 'auto', display: 'inline-block' }} value={from} max={to} onChange={e => e.target.value && setFrom(e.target.value)} /></label>
             <label style={{ fontSize: 13 }}>au <input type="date" className="form-input" style={{ width: 'auto', display: 'inline-block' }} value={to} min={from} onChange={e => e.target.value && setTo(e.target.value)} /></label>
+            <label style={{ fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer' }} title="Lignes dont REFLEX et Kizeo sont faits">
+              <input type="checkbox" checked={showDone} onChange={e => toggleDone(e.target.checked)} /> Afficher les groupages déclarés{masquees > 0 ? ` (${masquees})` : ''}
+            </label>
             <button type="button" className="btn btn-secondary" onClick={exporterManquants} title="Exporte en Excel les manquants de la période affichée (un BP par ligne)"><Download size={14} /> Exporter les manquants</button>
             <button type="button" className="btn btn-secondary" onClick={() => setAdding(a => !a)}><Plus size={14} /> Ajouter</button>
           </div>
@@ -190,12 +199,12 @@ export default function Groupages() {
           />
         )}
         {loading ? <div className="card" style={{ padding: 24, textAlign: 'center' }}>Chargement…</div>
-          : !rows.length ? <div className="card" style={{ padding: 24, textAlign: 'center', color: 'var(--gray-400)' }}>Aucun groupage sur la période</div>
+          : !visibles.length ? <div className="card" style={{ padding: 24, textAlign: 'center', color: 'var(--gray-400)' }}>{rows.length ? `Tous les groupages de la période sont déclarés (${masquees}). Cochez « Afficher les groupages déclarés » pour les voir.` : 'Aucun groupage sur la période'}</div>
           : (
             <div className="table-wrapper"><table>
               <thead><tr><th>Chargement</th><th>Groupage</th><th>N° réception (REFLEX)</th><th>Transporteur</th><th>Colis attendus</th><th>Poids</th><th>Manquants</th><th>Présentation camion</th><th>Fin déchargement</th><th>CMR</th><th>Déclaration</th><th>ETA Kizeo</th><th>Défaillance</th>{canDelete && <th></th>}</tr></thead>
               <tbody>
-                {rows.map(r => (
+                {visibles.map(r => (
                   <tr key={r.id}>
                     <td>{fr(r.date_chargement)}</td>
                     <td><b>{r.groupage}</b></td>
