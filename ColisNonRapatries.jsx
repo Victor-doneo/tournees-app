@@ -31,6 +31,8 @@ export default function ColisNonRapatries() {
   const [recheckMsg, setRecheckMsg] = useState('')
   const [rechecking, setRechecking] = useState(false)
   const [majBusy, setMajBusy] = useState(false)
+  const [isSuper, setIsSuper] = useState(false) // droit « Retirer des alertes » (table super_users), réservé à un seul compte
+  useEffect(() => { supabase.rpc('is_super_user').then(({ data }) => setIsSuper(data === true), () => setIsSuper(false)) }, [])
   const [params] = useSearchParams()
   const [supplier, setSupplier] = useState(params.get('supplier') || '')
   const [q, setQ] = useState('')
@@ -90,6 +92,15 @@ export default function ColisNonRapatries() {
     setLabels(ls => ls.map(x => ids.includes(x.id) ? { ...x, urbantz_recheck_at: now } : x))
     setRecheckMsg(`${data ?? ids.length} colis (${label}) : relecture Urbantz demandée. Le serveur la fait dans les 2 minutes : s'il a été livré dans Urbantz, le colis disparaît de la liste. Recharge la page ensuite.`)
   }
+  async function retirer(r) {
+    if (!window.confirm(`Retirer le colis ${r.barcode} (tournée ${r.tour_code || r.round_name || '—'}, ${fr(r.task_date)}) des alertes ?\nIl disparaît de cette liste, du tableau de bord et des demandes de retard.`)) return
+    setMajBusy(true); setRecheckMsg('')
+    const { data, error: e } = await supabase.rpc('retirer_colis_alertes', { p_ids: [r.id] })
+    setMajBusy(false)
+    if (e) { setRecheckMsg(`Erreur : ${e.message}`); return }
+    setLabels(ls => ls.filter(x => x.id !== r.id))
+    setRecheckMsg(`Colis ${r.barcode} retiré des alertes (${data ?? 0} ligne modifiée).`)
+  }
   function exportCsv() {
     const esc = v => `"${String(v ?? '').replace(/"/g, '""')}"`
     const csv = ['Date;Tournée;Fournisseur;BP;Motif;Jours', ...shown.map(r => [fr(r.task_date), r.tour_code || r.round_name || '', r.supplier, r.barcode, r.reason || '', r.age].map(esc).join(';'))].join('\n')
@@ -136,7 +147,7 @@ export default function ColisNonRapatries() {
                 </div>
               </div>
               <div className="table-wrapper"><table><thead><tr><th>BP</th><th>Motif</th><th>REFLEX</th><th>Urbantz</th></tr></thead><tbody>
-                {g.items.map(r => <tr key={r.id}><td style={{ fontFamily: 'monospace' }}>{r.barcode}</td><td>{r.reason || '—'}</td><td>{r.reflex_recv_status === 'manquant' || r.reflex_recv_status === 'introuvable' ? `Non réceptionné${r.reflex_recv_checked_at ? ' (contrôlé le ' + new Date(r.reflex_recv_checked_at).toLocaleString('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) + ')' : ''}` : 'Pas encore vérifié'}</td><td>{r.urbantz_recheck_at ? <span style={{ fontSize: 12, color: 'var(--gray-500, #6b7280)' }} title="Relecture demandée, en attente du serveur">Relecture demandée</span> : <button type="button" className="btn btn-secondary" style={{ fontSize: 12, padding: '2px 8px' }} disabled={majBusy} onClick={() => majUrbantz([r.id], r.barcode)} title="Relire ce colis dans Urbantz maintenant"><RefreshCw size={12} /> MAJ Urbantz</button>}</td></tr>)}
+                {g.items.map(r => <tr key={r.id}><td style={{ fontFamily: 'monospace' }}>{r.barcode}</td><td>{r.reason || '—'}</td><td>{r.reflex_recv_status === 'manquant' || r.reflex_recv_status === 'introuvable' ? `Non réceptionné${r.reflex_recv_checked_at ? ' (contrôlé le ' + new Date(r.reflex_recv_checked_at).toLocaleString('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) + ')' : ''}` : 'Pas encore vérifié'}</td><td>{r.urbantz_recheck_at ? <span style={{ fontSize: 12, color: 'var(--gray-500, #6b7280)' }} title="Relecture demandée, en attente du serveur">Relecture demandée</span> : <button type="button" className="btn btn-secondary" style={{ fontSize: 12, padding: '2px 8px' }} disabled={majBusy} onClick={() => majUrbantz([r.id], r.barcode)} title="Relire ce colis dans Urbantz maintenant"><RefreshCw size={12} /> MAJ Urbantz</button>}{isSuper && <button type="button" className="btn btn-ghost" style={{ fontSize: 12, padding: '2px 8px', marginLeft: 6, color: 'var(--red, #b91c1c)' }} disabled={majBusy} onClick={() => retirer(r)} title="Retirer ce colis des alertes (réservé)">Retirer des alertes</button>}</td></tr>)}
               </tbody></table></div>
             </div>
           ))}
