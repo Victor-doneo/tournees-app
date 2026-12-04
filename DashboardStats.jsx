@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from './supabase'
 import { PackageCheck, ScanLine, MessageSquareReply } from 'lucide-react'
 
@@ -30,50 +30,84 @@ async function fetchAll(build) {
   return out
 }
 
-function Stat({ label, value, sub, icon }) {
+function Stat({ label, value, sub, accent }) {
   return (
-    <div className="stat-card">
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        <span className="stat-label">{label}</span>{icon}
-      </div>
-      <div className="stat-value" style={{ fontSize: 26 }}>{value}</div>
-      {sub && <div className="stat-sub">{sub}</div>}
+    <div style={{ background: 'var(--gray-50, #f9fafb)', border: '1px solid var(--gray-100, #f3f4f6)', borderRadius: 12, padding: '14px 16px' }}>
+      <div className="stat-label">{label}</div>
+      <div style={{ fontFamily: 'var(--font-display)', fontSize: 28, fontWeight: 700, lineHeight: 1.1, marginTop: 6, color: accent ? 'var(--accent, #2563eb)' : 'var(--gray-800)' }}>{value}</div>
+      {sub && <div className="stat-sub" style={{ lineHeight: 1.35 }}>{sub}</div>}
     </div>
   )
 }
 
-// Graphique en points (un point par jour, reliés par un trait fin) avec la moyenne globale en pointillés
-function GraphJours({ titre, serie, moyenne, unite = 'par groupage' }) {
+const niceStep = m => [5, 10, 15, 20, 30, 60, 90, 120, 180, 240, 360, 480, 720].find(s => s >= m) || 960
+const fmtTick = m => m === 0 ? '0' : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ' ' + String(m % 60).padStart(2, '0') : ''}`
+
+// Courbe journalière : aire légère + points, moyenne globale en pointillés, info-bulle au survol
+function GraphJours({ titre, serie, moyenne, unite = 'par groupage', gid }) {
   const [hover, setHover] = useState(null)
-  if (!serie.length) return <div style={{ padding: 16, color: 'var(--gray-400)', fontSize: 13 }}>Aucune donnée sur la période.</div>
-  const W = 720, H = 250, L = 52, R = 14, T = 16, B = 32
-  const max = Math.max(...serie.map(p => p.val), moyenne || 0) * 1.15 || 1
+  const box = useRef(null)
+  const [cw, setCw] = useState(640) // largeur réelle du conteneur : le graphique garde des textes lisibles sur téléphone
+  useEffect(() => {
+    const el = box.current; if (!el) return
+    const maj = () => setCw(Math.max(280, Math.min(900, Math.round(el.getBoundingClientRect().width))))
+    maj(); const ro = new ResizeObserver(maj); ro.observe(el); return () => ro.disconnect()
+  }, [])
+  if (!serie.length) return <div style={{ padding: 24, color: 'var(--gray-400)', fontSize: 13, textAlign: 'center' }}>Aucune donnée sur la période.</div>
+  const W = cw, H = cw < 460 ? 230 : 260, L = cw < 460 ? 42 : 50, R = 14, T = 16, B = 32
+  const maxMin = Math.max(...serie.map(p => p.val), moyenne || 0) / 60
+  const step = niceStep(maxMin / 4), top = step * Math.ceil(maxMin / step * 1.02), ticks = []
+  for (let m = 0; m <= top; m += step) ticks.push(m)
+  const max = top * 60
   const x = i => serie.length === 1 ? (L + W - R) / 2 : L + ((W - L - R) * i) / (serie.length - 1)
   const y = v => T + (H - T - B) * (1 - v / max)
-  const fmt = v => v >= 5400 ? `${(v / 3600).toFixed(1).replace('.', ',')} h` : `${Math.round(v / 60)} min`
-  const every = Math.max(1, Math.ceil(serie.length / 10))
-  const line = serie.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p.val).toFixed(1)}`).join(' ')
-  const FONT = 'var(--font-body, inherit)'
+  const every = Math.max(1, Math.ceil(serie.length / (cw < 460 ? 5 : 9)))
+  const pts = serie.map((p, i) => [x(i), y(p.val)])
+  const line = pts.map(([px, py], i) => `${i ? 'L' : 'M'}${px.toFixed(1)},${py.toFixed(1)}`).join(' ')
+  const area = `${line} L${pts[pts.length - 1][0].toFixed(1)},${(H - B).toFixed(1)} L${pts[0][0].toFixed(1)},${(H - B).toFixed(1)} Z`
+  const gradId = `grad-${gid}`, small = serie.length > 40
+  const idx = hover ? serie.findIndex(p => p.jour === hover.jour) : -1
   return (
-    <div style={{ padding: '14px 20px 16px' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, fontSize: 13, color: 'var(--gray-600)', marginBottom: 6 }}>
-        <span style={{ fontWeight: 600, color: 'var(--gray-800)' }}>{titre}</span>
-        <span><span style={{ display: 'inline-block', width: 18, borderTop: '2px dashed var(--red, #dc2626)', verticalAlign: 'middle', marginRight: 6 }} />Moyenne globale : <b style={{ color: 'var(--red, #dc2626)' }}>{dur(moyenne)}</b></span>
+    <div style={{ minWidth: 0 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', flexWrap: 'wrap', gap: 8, marginBottom: 4 }}>
+        <span style={{ fontFamily: 'var(--font-display)', fontWeight: 600, fontSize: 14, color: 'var(--gray-800)' }}>{titre}</span>
+        <span style={{ fontSize: 12, color: 'var(--gray-500)', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          <svg width="22" height="6" aria-hidden="true"><line x1="0" x2="22" y1="3" y2="3" stroke="var(--red, #dc2626)" strokeWidth="2" strokeDasharray="5 3" /></svg>
+          Moyenne globale <b style={{ color: 'var(--red, #dc2626)' }}>{dur(moyenne)}</b>
+        </span>
       </div>
-      <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', height: 'auto', display: 'block', fontFamily: FONT }} role="img" aria-label={`${titre}, avec la moyenne globale`}>
-        {[0, 0.25, 0.5, 0.75, 1].map(k => { const v = k * max; return <g key={k}><line x1={L} x2={W - R} y1={y(v)} y2={y(v)} stroke="var(--gray-200, #e5e7eb)" /><text x={L - 8} y={y(v) + 4} textAnchor="end" fontSize="11" fill="var(--gray-400, #9ca3af)">{fmt(v)}</text></g> })}
-        {serie.length > 1 && <path d={line} fill="none" stroke="var(--accent, #2563eb)" strokeWidth="1.5" opacity="0.45" />}
-        {moyenne != null && <line x1={L} x2={W - R} y1={y(moyenne)} y2={y(moyenne)} stroke="var(--red, #dc2626)" strokeWidth="1.75" strokeDasharray="6 4" />}
-        {serie.map((p, i) => (
-          <g key={p.jour} onMouseEnter={() => setHover(p)} onMouseLeave={() => setHover(null)} onClick={() => setHover(p)} style={{ cursor: 'pointer' }}>
-            <circle cx={x(i)} cy={y(p.val)} r="14" fill="transparent" />
-            <circle cx={x(i)} cy={y(p.val)} r={hover?.jour === p.jour ? 6 : 4.5} fill="var(--accent, #2563eb)" stroke="var(--white, #fff)" strokeWidth="1.5" />
-            {i % every === 0 && <text x={x(i)} y={H - 10} textAnchor="middle" fontSize="11" fill="var(--gray-400, #9ca3af)">{fr(p.jour).slice(0, 5)}</text>}
-          </g>
-        ))}
-      </svg>
-      <div style={{ fontSize: 12, color: 'var(--gray-400)', minHeight: 18, marginTop: 4 }}>
-        {hover ? <><b style={{ color: 'var(--gray-600)' }}>{fr(hover.jour)}</b> : {dur(hover.val)} {unite}{hover.detail ? ` · ${hover.detail}` : ''}{moyenne ? ` · ${hover.val > moyenne ? '+' : '−'}${dur(Math.abs(hover.val - moyenne))} vs moyenne globale` : ''}</> : 'Survolez ou touchez un point pour le détail.'}
+      <div ref={box} style={{ position: 'relative' }}>
+        <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', height: 'auto', display: 'block', fontFamily: 'var(--font-body)' }} role="img" aria-label={`${titre}, avec la moyenne globale`} onMouseLeave={() => setHover(null)}>
+          <defs><linearGradient id={gradId} x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor="var(--accent, #2563eb)" stopOpacity="0.20" /><stop offset="100%" stopColor="var(--accent, #2563eb)" stopOpacity="0" /></linearGradient></defs>
+          {ticks.map(m => (
+            <g key={m}>
+              <line x1={L} x2={W - R} y1={y(m * 60)} y2={y(m * 60)} stroke="var(--gray-100, #f0f0f0)" strokeWidth="1" />
+              <text x={L - 10} y={y(m * 60) + 4} textAnchor="end" fontSize="11" fill="var(--gray-400, #9ca3af)">{fmtTick(m)}</text>
+            </g>
+          ))}
+          <line x1={L} x2={W - R} y1={H - B} y2={H - B} stroke="var(--gray-200, #e5e7eb)" />
+          {serie.length > 1 && <path d={area} fill={`url(#${gradId})`} />}
+          {serie.length > 1 && <path d={line} fill="none" stroke="var(--accent, #2563eb)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />}
+          {moyenne != null && <>
+            <line x1={L} x2={W - R} y1={y(moyenne)} y2={y(moyenne)} stroke="var(--red, #dc2626)" strokeWidth="1.5" strokeDasharray="6 4" />
+          </>}
+          {idx >= 0 && <line x1={pts[idx][0]} x2={pts[idx][0]} y1={T} y2={H - B} stroke="var(--gray-300, #d1d5db)" strokeDasharray="3 3" />}
+          {serie.map((p, i) => (
+            <g key={p.jour}>
+              <circle cx={pts[i][0]} cy={pts[i][1]} r={idx === i ? 6.5 : small ? 2.5 : 4} fill="var(--white, #fff)" stroke="var(--accent, #2563eb)" strokeWidth={idx === i ? 3 : 2} />
+              <rect x={pts[i][0] - Math.max(8, (W - L - R) / serie.length / 2)} y={T} width={Math.max(16, (W - L - R) / serie.length)} height={H - B - T} fill="transparent" style={{ cursor: 'pointer' }} onMouseEnter={() => setHover(p)} onClick={() => setHover(p)} />
+              {i % every === 0 && <text x={pts[i][0]} y={H - 12} textAnchor="middle" fontSize="11" fill="var(--gray-400, #9ca3af)">{fr(p.jour).slice(0, 5)}</text>}
+            </g>
+          ))}
+        </svg>
+        {hover && idx >= 0 && (
+          <div style={{ position: 'absolute', left: `${(pts[idx][0] / W) * 100}%`, top: `${(pts[idx][1] / H) * 100}%`, transform: `translate(${idx > serie.length * 0.6 ? 'calc(-100% - 12px)' : '12px'}, -110%)`, background: 'var(--gray-800, #1f2937)', color: '#fff', borderRadius: 8, padding: '8px 10px', fontSize: 12, lineHeight: 1.4, pointerEvents: 'none', whiteSpace: 'nowrap', boxShadow: '0 4px 12px rgba(0,0,0,.18)', zIndex: 2 }}>
+            <div style={{ fontWeight: 600 }}>{fr(hover.jour)}</div>
+            <div>{dur(hover.val)} {unite}</div>
+            {hover.detail && <div style={{ opacity: 0.75 }}>{hover.detail}</div>}
+            {moyenne != null && <div style={{ opacity: 0.75 }}>{hover.val > moyenne ? '+' : '−'}{dur(Math.abs(hover.val - moyenne))} vs moyenne</div>}
+          </div>
+        )}
       </div>
     </div>
   )
@@ -134,48 +168,68 @@ export default function DashboardStats() {
   }, [demandes])
 
   const preset = n => { setFrom(addDays(today, -(n - 1))); setTo(today) }
-  const Carte = ({ titre, icone, children }) => (
-    <div className="card" style={{ marginBottom: 20, opacity: loading ? 0.6 : 1 }}>
-      <div className="card-header"><span className="card-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>{icone}{titre}</span></div>
+  const actif = n => to === today && from === addDays(today, -(n - 1))
+  const Carte = ({ titre, sous, icone, children }) => (
+    <div className="card" style={{ marginBottom: 20, opacity: loading ? 0.6 : 1, transition: 'opacity .15s' }}>
+      <div className="card-header" style={{ padding: '16px 22px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          <span style={{ width: 34, height: 34, borderRadius: 10, background: 'var(--accent-light, #eef2ff)', color: 'var(--accent, #2563eb)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>{icone}</span>
+          <div><div className="card-title">{titre}</div>{sous && <div style={{ fontSize: 12, color: 'var(--gray-400)', marginTop: 1 }}>{sous}</div>}</div>
+        </div>
+      </div>
       {children}
+    </div>
+  )
+  const Corps = ({ kpis, children }) => (
+    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 20, padding: 22, alignItems: 'stretch' }}>
+      {kpis && <div style={{ flex: '1 1 230px', maxWidth: children ? 280 : undefined, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 150px), 1fr))', gap: 12, alignContent: 'start', minWidth: 0 }}>{kpis}</div>}
+      {children && <div style={{ flex: '1 1 380px', minWidth: 0 }}>{children}</div>}
     </div>
   )
   return (
     <div style={{ marginBottom: 8 }}>
-      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 14 }}>
-        <label style={{ fontSize: 13 }}>Période du <input type="date" className="form-input" style={{ width: 'auto', display: 'inline-block' }} value={from} max={to} onChange={e => e.target.value && setFrom(e.target.value)} /></label>
-        <label style={{ fontSize: 13 }}>au <input type="date" className="form-input" style={{ width: 'auto', display: 'inline-block' }} value={to} min={from} max={today} onChange={e => e.target.value && setTo(e.target.value)} /></label>
-        {[7, 30, 90].map(n => <button key={n} type="button" className="btn btn-sm btn-secondary" onClick={() => preset(n)}>{n} j</button>)}
+      <div className="card" style={{ padding: '12px 16px', marginBottom: 20, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+        <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--gray-600)' }}>Période</span>
+        <input type="date" className="form-input" style={{ width: 'auto' }} value={from} max={to} onChange={e => e.target.value && setFrom(e.target.value)} aria-label="Début" />
+        <span style={{ color: 'var(--gray-400)' }}>→</span>
+        <input type="date" className="form-input" style={{ width: 'auto' }} value={to} min={from} max={today} onChange={e => e.target.value && setTo(e.target.value)} aria-label="Fin" />
+        <div style={{ display: 'inline-flex', gap: 4, marginLeft: 'auto' }}>
+          {[7, 30, 90].map(n => <button key={n} type="button" className={`btn btn-sm ${actif(n) ? 'btn-primary' : 'btn-secondary'}`} onClick={() => preset(n)}>{n} jours</button>)}
+        </div>
       </div>
-      {Object.entries(err).map(([k, m]) => <div key={k} className="card" style={{ padding: 10, marginBottom: 8, fontSize: 13, color: 'var(--red, #b91c1c)' }}>Erreur ({k}) : {m}</div>)}
+      {Object.entries(err).map(([k, m]) => <div key={k} className="card" style={{ padding: 10, marginBottom: 12, fontSize: 13, color: 'var(--red, #b91c1c)' }}>Erreur ({k}) : {m}</div>)}
 
-      <Carte titre="Déchargement" icone={<PackageCheck size={16} />}>
-        <div className="stats-grid" style={{ margin: 0, padding: '16px 20px 0' }}>
-          <Stat label="Par groupage" value={dur(dech.parGroupage)} sub={`${dech.n} groupage${dech.n > 1 ? 's' : ''} · fin de déchargement − présentation`} />
-          <Stat label="Cumul moyen par jour" value={dur(dech.parJour)} sub={`sur ${dech.jours} jour${dech.jours > 1 ? 's' : ''} (somme des groupages du jour)`} />
-          <Stat label="Par colis" value={dur(dech.parColis)} sub={`${dech.nColis} colis attendus`} />
-        </div>
-        <GraphJours titre="Temps moyen de déchargement par jour" serie={dech.serie} moyenne={dech.parGroupage} />
+      <Carte titre="Déchargement" sous="Fin de déchargement − présentation du camion" icone={<PackageCheck size={18} />}>
+        <Corps kpis={<>
+          <Stat accent label="Temps moyen par groupage" value={dur(dech.parGroupage)} sub={`${dech.n} groupage${dech.n > 1 ? 's' : ''} sur ${dech.jours} jour${dech.jours > 1 ? 's' : ''}`} />
+          <Stat label="Cumul moyen par jour" value={dur(dech.parJour)} sub="somme des groupages du jour" />
+          <Stat label="Temps moyen par colis" value={dur(dech.parColis)} sub={`${dech.nColis.toLocaleString('fr-FR')} colis attendus`} />
+        </>}>
+          <GraphJours gid="dech" titre="Temps moyen de déchargement par jour" serie={dech.serie} moyenne={dech.parGroupage} />
+        </Corps>
       </Carte>
 
-      <Carte titre="Contrôle" icone={<ScanLine size={16} />}>
-        <div className="stats-grid" style={{ margin: 0, padding: '16px 20px 0' }}>
-          <Stat label="Durée moyenne par jour" value={dur(ctrl.parJour)} sub={`dernier scan − premier scan · ${ctrl.jours} jour${ctrl.jours > 1 ? 's' : ''}`} />
-          <Stat label="Par colis" value={dur(ctrl.parColis)} sub={`${ctrl.colis} colis contrôlés`} />
-        </div>
-        <GraphJours titre="Durée du contrôle par jour" serie={ctrl.serie} moyenne={ctrl.parJour} unite="de contrôle" />
+      <Carte titre="Contrôle" sous="Premier scan → dernier scan de chaque jour" icone={<ScanLine size={18} />}>
+        <Corps kpis={<>
+          <Stat accent label="Durée moyenne par jour" value={dur(ctrl.parJour)} sub={`sur ${ctrl.jours} jour${ctrl.jours > 1 ? 's' : ''} de contrôle`} />
+          <Stat label="Temps moyen par colis" value={dur(ctrl.parColis)} sub={`${ctrl.colis.toLocaleString('fr-FR')} colis contrôlés`} />
+        </>}>
+          <GraphJours gid="ctrl" titre="Durée du contrôle par jour" serie={ctrl.serie} moyenne={ctrl.parJour} unite="de contrôle" />
+        </Corps>
       </Carte>
 
-      <Carte titre="Demandes DONEO faites par un partenaire" icone={<MessageSquareReply size={16} />}>
-        <div className="stats-grid" style={{ margin: 0, padding: '16px 20px 20px' }}>
-          <Stat label="Délai moyen de traitement" value={dur(dem.moy)} sub="de la création à la résolution" />
-          <Stat label="Délai médian" value={dur(dem.med)} sub="la moitié des demandes est traitée plus vite" />
-          <Stat label="Demandes traitées" value={`${dem.traitees} / ${dem.total}`} sub="résolues ou clôturées, sur les demandes de la période" />
-        </div>
+      <Carte titre="Demandes DONEO faites par un partenaire" sous="De la création à la résolution (résolues ou clôturées)" icone={<MessageSquareReply size={18} />}>
+        <Corps kpis={null}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 12, width: '100%' }}>
+            <Stat accent label="Délai moyen de traitement" value={dur(dem.moy)} sub="moyenne sur la période" />
+            <Stat label="Délai médian" value={dur(dem.med)} sub="la moitié est traitée plus vite" />
+            <Stat label="Demandes traitées" value={`${dem.traitees} / ${dem.total}`} sub={dem.total ? `${Math.round((dem.traitees / dem.total) * 100)} % de la période` : 'aucune demande'} />
+          </div>
+        </Corps>
       </Carte>
 
-      <p style={{ fontSize: 12, color: 'var(--gray-400)', margin: '0 0 20px' }}>
-        Période du {fr(from)} au {fr(to)}. Le temps de contrôle inclut les pauses entre le premier et le dernier scan du jour ; les délais de traitement sont des temps écoulés (nuits et week-ends compris, annulées exclues).
+      <p style={{ fontSize: 12, color: 'var(--gray-400)', margin: '0 0 20px', lineHeight: 1.5 }}>
+        Le temps de contrôle inclut les pauses entre le premier et le dernier scan du jour. Les délais de traitement sont des temps écoulés (nuits et week-ends compris, demandes annulées exclues).
       </p>
     </div>
   )
