@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { supabase } from './supabase'
 import { Truck, Package, AlertTriangle, CheckCircle, Clock } from 'lucide-react'
+import DashboardStats from './DashboardStats'
 
 export default function Dashboard() {
   const [stats, setStats] = useState(null)
@@ -95,6 +96,7 @@ export default function Dashboard() {
       </div>
 
       <div className="page-body">
+        <DashboardStats />
         <div className="stats-grid">
           <div className="stat-card">
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
