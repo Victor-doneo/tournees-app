@@ -25,7 +25,7 @@ export default function Dashboard() {
   const [recentTours, setRecentTours] = useState([])
   const [loading, setLoading] = useState(true)
   const [nextDate, setNextDate] = useState('')
-  const [selDate, setSelDate] = useState('') // '' = en direct ; sinon jour de livraison choisi (lu dans l'historique)
+  const [selDate, setSelDate] = useState('') // '' = en direct ; sinon jour de préparation choisi (lu dans l'historique)
   const [histRow, setHistRow] = useState(null)
   const [histErr, setHistErr] = useState('')
   const [recep, setRecep] = useState({ attendus: 0, recus: 0, groupages: 0, completes: 0, ok: true }) // réception du jour (suivi des groupages)
@@ -141,7 +141,7 @@ export default function Dashboard() {
           <div className="card-header" style={{ padding: '16px 22px', flexWrap: 'wrap' }}>
             <div>
               <div className="card-title">Indicateurs du jour</div>
-              <div style={{ fontSize: 12, color: 'var(--gray-400)', marginTop: 1, textTransform: 'capitalize' }}>{hist ? `${jourFr(selDate)} · jour de livraison` : `${today} · en direct`}</div>
+              <div style={{ fontSize: 12, color: 'var(--gray-400)', marginTop: 1, textTransform: 'capitalize' }}>{hist ? `${jourFr(selDate)} · jour de préparation` : `${today} · en direct`}</div>
             </div>
             <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
               <input type="date" className="form-input" style={{ width: 'auto' }} value={selDate} onChange={e => setSelDate(e.target.value)} aria-label="Date des indicateurs" />
