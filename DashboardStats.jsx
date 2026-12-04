@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from './supabase'
-import { PackageCheck, ScanLine, MessageSquareReply } from 'lucide-react'
+import { PackageCheck, ScanLine, MessageSquareReply, History } from 'lucide-react'
 
 const parisDay = d => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(d)
 const addDays = (iso, n) => parisDay(new Date(Date.parse(iso + 'T12:00:00Z') + n * 864e5))
@@ -131,6 +131,37 @@ function GraphJours({ titre, serie, moyenne, unite = 'par groupage', gid }) {
   )
 }
 
+const pc = (a, b) => b > 0 ? `${Math.round((a / b) * 100)} %` : '—'
+function HistoriqueTable({ histo, from, to }) {
+  const n = x => Number(x || 0).toLocaleString('fr-FR')
+  if (!histo.length) return <div style={{ padding: 24, color: 'var(--gray-400)', fontSize: 13, textAlign: 'center' }}>Aucun instantané sur la période.</div>
+  const tot = histo.reduce((a, h) => ({ tournees: a.tournees + h.tournees, prep: a.prep + h.colis_a_preparer, recus: a.recus + h.colis_recus, scan: a.scan + h.colis_controles, ano: a.ano + h.anomalies_mauvaise_tournee + h.anomalies_inconnus }), { tournees: 0, prep: 0, recus: 0, scan: 0, ano: 0 })
+  function csv() {
+    const esc = v => `"${String(v ?? '').replace(/"/g, '""')}"`
+    const rows = [['Date', 'Tournées', 'Colis à préparer', 'Colis reçus', 'Colis contrôlés', '% réception', '% contrôle', 'Anomalies'], ...[...histo].reverse().map(h => [fr(h.jour), h.tournees, h.colis_a_preparer, h.colis_recus, h.colis_controles, pc(h.colis_recus, h.colis_a_preparer), pc(h.colis_controles, h.colis_a_preparer), h.anomalies_mauvaise_tournee + h.anomalies_inconnus])]
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(new Blob(['\ufeff' + rows.map(r => r.map(esc).join(';')).join('\n')], { type: 'text/csv;charset=utf-8' }))
+    a.download = `historique-indicateurs-${from}-${to}.csv`; a.click()
+  }
+  return (
+    <div>
+      <div className="table-wrapper" style={{ maxHeight: 420, overflow: 'auto' }}>
+        <table>
+          <thead><tr><th>Date</th><th style={{ textAlign: 'right' }}>Tournées</th><th style={{ textAlign: 'right' }}>À préparer</th><th style={{ textAlign: 'right' }}>Reçus</th><th style={{ textAlign: 'right' }}>Contrôlés</th><th style={{ textAlign: 'right' }}>% réception</th><th style={{ textAlign: 'right' }}>% contrôle</th><th style={{ textAlign: 'right' }}>Anomalies</th></tr></thead>
+          <tbody>
+            {histo.map(h => { const ano = h.anomalies_mauvaise_tournee + h.anomalies_inconnus; return (
+              <tr key={h.jour}><td>{fr(h.jour)}</td><td style={{ textAlign: 'right' }}>{n(h.tournees)}</td><td style={{ textAlign: 'right' }}>{n(h.colis_a_preparer)}</td><td style={{ textAlign: 'right' }}>{n(h.colis_recus)}</td><td style={{ textAlign: 'right' }}>{n(h.colis_controles)}</td>
+                <td style={{ textAlign: 'right' }}>{pc(h.colis_recus, h.colis_a_preparer)}</td><td style={{ textAlign: 'right' }}>{pc(h.colis_controles, h.colis_a_preparer)}</td>
+                <td style={{ textAlign: 'right', color: ano ? 'var(--red)' : undefined, fontWeight: ano ? 600 : undefined }}>{ano || '—'}</td></tr>) })}
+          </tbody>
+          <tfoot><tr style={{ fontWeight: 700, background: 'var(--gray-50, #f9fafb)' }}><td>Total période</td><td style={{ textAlign: 'right' }}>{n(tot.tournees)}</td><td style={{ textAlign: 'right' }}>{n(tot.prep)}</td><td style={{ textAlign: 'right' }}>{n(tot.recus)}</td><td style={{ textAlign: 'right' }}>{n(tot.scan)}</td><td style={{ textAlign: 'right' }}>{pc(tot.recus, tot.prep)}</td><td style={{ textAlign: 'right' }}>{pc(tot.scan, tot.prep)}</td><td style={{ textAlign: 'right' }}>{tot.ano || '—'}</td></tr></tfoot>
+        </table>
+      </div>
+      <div style={{ padding: '12px 22px 18px' }}><button type="button" className="btn btn-secondary btn-sm" onClick={csv}>Exporter en CSV</button></div>
+    </div>
+  )
+}
+
 export default function DashboardStats() {
   const today = parisDay(new Date())
   const [from, setFrom] = useState(addDays(today, -29))
@@ -140,6 +171,7 @@ export default function DashboardStats() {
   const [groupages, setGroupages] = useState([])
   const [controle, setControle] = useState([])
   const [demandes, setDemandes] = useState([])
+  const [histo, setHisto] = useState([])
 
   useEffect(() => { load() }, [from, to])
   async function load() {
@@ -157,6 +189,12 @@ export default function DashboardStats() {
       setDemandes(await fetchAll(() => supabase.from('demandes').select('created_at, resolved_at, status, assigned_to, created_by_user:created_by(role)')
         .gte('created_at', `${from}T00:00:00`).lte('created_at', `${to}T23:59:59`).order('id')))
     } catch (x) { e.demandes = x.message; setDemandes([]) }
+    try {
+      await supabase.rpc('snapshot_dashboard').then(() => {}, () => {}) // met à jour l'instantané du jour avant lecture (ignoré si la migration n'est pas lancée)
+      const { data, error } = await supabase.from('dashboard_history').select('*').gte('jour', from).lte('jour', to).order('jour', { ascending: false })
+      if (error) throw error
+      setHisto(data || [])
+    } catch (x) { e.historique = `${x.message} (migration supabase_migration_dashboard_history.sql lancée ?)`; setHisto([]) }
     setErr(e); setLoading(false)
   }
 
@@ -244,6 +282,10 @@ export default function DashboardStats() {
             <Stat label="Demandes traitées" value={`${dem.traitees} / ${dem.total}`} sub={dem.total ? `${Math.round((dem.traitees / dem.total) * 100)} % de la période` : 'aucune demande'} />
           </div>
         </Corps>
+      </Carte>
+
+      <Carte titre="Historique des indicateurs" sous="Un instantané par jour, conservé même quand les tournées sont archivées" icone={<History size={18} />}>
+        <HistoriqueTable histo={histo} from={from} to={to} />
       </Carte>
 
       <p style={{ fontSize: 12, color: 'var(--gray-400)', margin: '0 0 20px', lineHeight: 1.5 }}>
