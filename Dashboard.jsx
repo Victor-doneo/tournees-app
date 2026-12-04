@@ -131,11 +131,9 @@ export default function Dashboard() {
             <Indic label="Colis à préparer" icon={<Package size={18} color="var(--accent)" />} value={(stats.total_parcels || 0).toLocaleString('fr-FR')}
               sub="d'après les PDF importés" />
             <Indic label="Colis reçus" icon={<Package size={18} color="var(--accent)" />} value={recep.ok ? recep.recus.toLocaleString('fr-FR') : '—'}
-              sub={recep.ok ? `sur ${(stats.total_parcels || 0).toLocaleString('fr-FR')} à préparer · ${recep.completes}/${recep.groupages} groupage${recep.groupages > 1 ? 's' : ''} complété${recep.completes > 1 ? 's' : ''}` : 'données indisponibles'} />
+              sub={recep.ok ? `${recep.completes}/${recep.groupages} groupage${recep.groupages > 1 ? 's' : ''} complété${recep.completes > 1 ? 's' : ''} (attendus − manquants)` : 'données indisponibles'} />
             <Indic label="Colis contrôlés" icon={<Package size={18} color="var(--green)" />} value={(stats.scanned_parcels || 0).toLocaleString('fr-FR')}
               sub={`sur ${(stats.total_parcels || 0).toLocaleString('fr-FR')} à préparer`} />
-            <Indic label="Avancement réception" icon={<CheckCircle size={18} color="var(--accent)" />} value={`${stats.total_parcels > 0 ? Math.round((recep.recus / stats.total_parcels) * 100) : 0} %`}
-              progress={stats.total_parcels > 0 ? recep.recus / stats.total_parcels : 0} sub="colis reçus / colis à préparer" />
             <Indic label="Avancement contrôle" icon={<CheckCircle size={18} color="var(--green)" />} value={`${pct} %`}
               progress={pct / 100} color="var(--green)" sub="colis contrôlés / colis à préparer" />
             <Indic label="Anomalies" icon={<AlertTriangle size={18} color="var(--orange)" />} value={(stats.anomalies_wrong_tour || 0) + (stats.anomalies_unknown || 0)}
