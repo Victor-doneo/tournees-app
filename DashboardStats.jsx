@@ -162,6 +162,73 @@ function HistoriqueTable({ histo, from, to }) {
   )
 }
 
+const niceTop = max => { const s = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000, 10000].find(v => v * 4 >= max) || Math.ceil(max / 4); return s * 4 }
+
+// Évolution quotidienne : deux courbes de colis (axe de gauche) et le nombre de tournées (axe de droite)
+function GraphEvolution({ histo }) {
+  const [hover, setHover] = useState(null)
+  const box = useRef(null)
+  const [cw, setCw] = useState(640)
+  useEffect(() => {
+    const el = box.current; if (!el) return
+    const maj = () => setCw(Math.max(280, Math.min(1000, Math.round(el.getBoundingClientRect().width))))
+    maj(); const ro = new ResizeObserver(maj); ro.observe(el); return () => ro.disconnect()
+  }, [])
+  const data = [...histo].reverse()
+  if (!data.length) return <div style={{ padding: 24, color: 'var(--gray-400)', fontSize: 13, textAlign: 'center' }}>Aucun instantané sur la période.</div>
+  const SERIES = [
+    { k: 'colis_recus', nom: 'Colis reçus', couleur: 'var(--green, #16a34a)', axe: 'g' },
+    { k: 'colis_a_preparer', nom: 'Colis à préparer', couleur: 'var(--accent, #2563eb)', axe: 'g' },
+    { k: 'tournees', nom: 'Tournées', couleur: 'var(--orange, #ea580c)', axe: 'd' },
+  ]
+  const petit = cw < 460
+  const W = cw, H = petit ? 250 : 290, L = petit ? 42 : 52, R = petit ? 34 : 44, T = 16, B = 32
+  const topG = niceTop(Math.max(1, ...data.map(d => Math.max(d.colis_recus || 0, d.colis_a_preparer || 0))))
+  const topD = niceTop(Math.max(1, ...data.map(d => d.tournees || 0)))
+  const x = i => data.length === 1 ? (L + W - R) / 2 : L + ((W - L - R) * i) / (data.length - 1)
+  const yv = (v, axe) => T + (H - T - B) * (1 - v / (axe === 'g' ? topG : topD))
+  const every = Math.max(1, Math.ceil(data.length / (petit ? 5 : 10)))
+  const path = s => data.map((d, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${yv(d[s.k] || 0, s.axe).toFixed(1)}`).join(' ')
+  const idx = hover ? data.findIndex(d => d.jour === hover.jour) : -1
+  const grand = data.length > 40
+  return (
+    <div style={{ padding: '16px 22px 18px', minWidth: 0 }}>
+      <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', fontSize: 12, color: 'var(--gray-500)', marginBottom: 6 }}>
+        {SERIES.map(s => <span key={s.k} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><span style={{ width: 10, height: 10, borderRadius: s.axe === 'd' ? 2 : 999, background: s.couleur, display: 'inline-block' }} />{s.nom}{s.axe === 'd' ? ' (axe de droite)' : ''}</span>)}
+      </div>
+      <div ref={box} style={{ position: 'relative' }}>
+        <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', height: 'auto', display: 'block', fontFamily: 'var(--font-body)' }} role="img" aria-label="Évolution quotidienne : colis reçus, colis à préparer et nombre de tournées" onMouseLeave={() => setHover(null)}>
+          {[0, 1, 2, 3, 4].map(k => (
+            <g key={k}>
+              <line x1={L} x2={W - R} y1={yv(topG * k / 4, 'g')} y2={yv(topG * k / 4, 'g')} stroke="var(--gray-100, #f0f0f0)" />
+              <text x={L - 8} y={yv(topG * k / 4, 'g') + 4} textAnchor="end" fontSize="11" fill="var(--gray-400, #9ca3af)">{(topG * k / 4).toLocaleString('fr-FR')}</text>
+              <text x={W - R + 8} y={yv(topD * k / 4, 'd') + 4} textAnchor="start" fontSize="11" fill="var(--orange, #ea580c)">{topD * k / 4}</text>
+            </g>
+          ))}
+          <line x1={L} x2={W - R} y1={H - B} y2={H - B} stroke="var(--gray-200, #e5e7eb)" />
+          {idx >= 0 && <line x1={x(idx)} x2={x(idx)} y1={T} y2={H - B} stroke="var(--gray-300, #d1d5db)" strokeDasharray="3 3" />}
+          {SERIES.map(s => data.length > 1 && <path key={s.k} d={path(s)} fill="none" stroke={s.couleur} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" strokeDasharray={s.axe === 'd' ? '5 4' : undefined} />)}
+          {SERIES.map(s => data.map((d, i) => s.axe === 'd'
+            ? <rect key={s.k + d.jour} x={x(i) - (idx === i ? 4.5 : grand ? 2 : 3.5)} y={yv(d[s.k] || 0, s.axe) - (idx === i ? 4.5 : grand ? 2 : 3.5)} width={idx === i ? 9 : grand ? 4 : 7} height={idx === i ? 9 : grand ? 4 : 7} rx="1.5" fill="var(--white, #fff)" stroke={s.couleur} strokeWidth="2" />
+            : <circle key={s.k + d.jour} cx={x(i)} cy={yv(d[s.k] || 0, s.axe)} r={idx === i ? 5.5 : grand ? 2.2 : 3.8} fill="var(--white, #fff)" stroke={s.couleur} strokeWidth="2" />))}
+          {data.map((d, i) => (
+            <g key={d.jour}>
+              <rect x={x(i) - Math.max(8, (W - L - R) / data.length / 2)} y={T} width={Math.max(16, (W - L - R) / data.length)} height={H - B - T} fill="transparent" style={{ cursor: 'pointer' }} onMouseEnter={() => setHover(d)} onClick={() => setHover(d)} />
+              {i % every === 0 && <text x={x(i)} y={H - 12} textAnchor="middle" fontSize="11" fill="var(--gray-400, #9ca3af)">{fr(d.jour).slice(0, 5)}</text>}
+            </g>
+          ))}
+        </svg>
+        {hover && idx >= 0 && (
+          <div style={{ position: 'absolute', left: `${(x(idx) / W) * 100}%`, top: 8, transform: `translateX(${idx > data.length * 0.6 ? 'calc(-100% - 12px)' : '12px'})`, background: 'var(--gray-800, #1f2937)', color: '#fff', borderRadius: 8, padding: '8px 10px', fontSize: 12, lineHeight: 1.5, pointerEvents: 'none', whiteSpace: 'nowrap', boxShadow: '0 4px 12px rgba(0,0,0,.18)', zIndex: 2 }}>
+            <div style={{ fontWeight: 600 }}>{fr(hover.jour)}</div>
+            {SERIES.map(s => <div key={s.k}><span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: s.axe === 'd' ? 2 : 999, background: s.couleur, marginRight: 6 }} />{s.nom} : <b>{Number(hover[s.k] || 0).toLocaleString('fr-FR')}</b></div>)}
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
 export default function DashboardStats() {
   const today = parisDay(new Date())
   const [from, setFrom] = useState(addDays(today, -29))
@@ -229,7 +296,7 @@ export default function DashboardStats() {
     <div className="card" style={{ marginBottom: 20, opacity: loading ? 0.6 : 1, transition: 'opacity .15s' }}>
       <div className="card-header" style={{ padding: '16px 22px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <span style={{ width: 34, height: 34, borderRadius: 10, background: 'var(--accent-light, #eef2ff)', color: 'var(--accent, #2563eb)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>{icone}</span>
+          <span style={{ width: 34, height: 34, flexShrink: 0, borderRadius: 10, background: 'var(--accent-light, #eef2ff)', color: 'var(--accent, #2563eb)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>{icone}</span>
           <div><div className="card-title">{titre}</div>{sous && <div style={{ fontSize: 12, color: 'var(--gray-400)', marginTop: 1 }}>{sous}</div>}</div>
         </div>
       </div>
@@ -254,6 +321,10 @@ export default function DashboardStats() {
         </div>
       </div>
       {Object.entries(err).map(([k, m]) => <div key={k} className="card" style={{ padding: 10, marginBottom: 12, fontSize: 13, color: 'var(--red, #b91c1c)' }}>Erreur ({k}) : {m}</div>)}
+
+      <Carte titre="Évolution quotidienne" sous="Colis reçus et colis à préparer (axe de gauche) · nombre de tournées (axe de droite)" icone={<History size={18} />}>
+        <GraphEvolution histo={histo} />
+      </Carte>
 
       <Carte titre="Déchargement" sous="Fin de déchargement − présentation du camion" icone={<PackageCheck size={18} />}>
         <Corps kpis={<>
