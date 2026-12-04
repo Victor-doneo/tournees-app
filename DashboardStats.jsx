@@ -19,6 +19,24 @@ function dur(sec) {
 }
 const secOfTime = t => { const [h, m, s] = String(t).split(':').map(Number); return h * 3600 + (m || 0) * 60 + (s || 0) }
 
+// Heure « murale » de Paris en millisecondes (pour compter des plages horaires locales)
+const wallParis = ms => {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(ms)).map(x => [x.type, x.value]))
+  return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second)
+}
+// Temps écoulé en secondes entre deux instants, hors fermeture (20h30 → 5h30, heure de Paris)
+const OUVERTURE = [5.5 * 3600e3, 20.5 * 3600e3]
+function secOuvrees(debut, fin) {
+  const a = wallParis(debut), b = wallParis(fin)
+  if (!(b > a)) return 0
+  let tot = 0
+  for (let d = Math.floor(a / 864e5); d <= Math.floor(b / 864e5); d++) {
+    const o = d * 864e5 + OUVERTURE[0], c = d * 864e5 + OUVERTURE[1]
+    tot += Math.max(0, Math.min(b, c) - Math.max(a, o))
+  }
+  return tot / 1000
+}
+
 async function fetchAll(build) {
   const out = []
   for (let from = 0; ; from += 1000) {
@@ -163,7 +181,7 @@ export default function DashboardStats() {
 
   const dem = useMemo(() => {
     const d = demandes.filter(x => x.assigned_to === 'doneo' && x.created_by_user?.role === 'partner')
-    const traitees = d.filter(x => x.resolved_at && ['resolue', 'cloturee'].includes(x.status)).map(x => (Date.parse(x.resolved_at) - Date.parse(x.created_at)) / 1000).filter(s => s >= 0)
+    const traitees = d.filter(x => x.resolved_at && ['resolue', 'cloturee'].includes(x.status)).map(x => secOuvrees(Date.parse(x.created_at), Date.parse(x.resolved_at))).filter(s => s >= 0)
     return { total: d.length, traitees: traitees.length, moy: avg(traitees), med: median(traitees) }
   }, [demandes])
 
@@ -218,10 +236,10 @@ export default function DashboardStats() {
         </Corps>
       </Carte>
 
-      <Carte titre="Demandes DONEO faites par un partenaire" sous="De la création à la résolution (résolues ou clôturées)" icone={<MessageSquareReply size={18} />}>
+      <Carte titre="Demandes DONEO faites par un partenaire" sous="De la création à la résolution, hors fermeture de 20h30 à 5h30 (résolues ou clôturées)" icone={<MessageSquareReply size={18} />}>
         <Corps kpis={null}>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 12, width: '100%' }}>
-            <Stat accent label="Délai moyen de traitement" value={dur(dem.moy)} sub="moyenne sur la période" />
+            <Stat accent label="Délai moyen de traitement" value={dur(dem.moy)} sub="moyenne, hors fermeture 20h30 – 5h30" />
             <Stat label="Délai médian" value={dur(dem.med)} sub="la moitié est traitée plus vite" />
             <Stat label="Demandes traitées" value={`${dem.traitees} / ${dem.total}`} sub={dem.total ? `${Math.round((dem.traitees / dem.total) * 100)} % de la période` : 'aucune demande'} />
           </div>
@@ -229,7 +247,7 @@ export default function DashboardStats() {
       </Carte>
 
       <p style={{ fontSize: 12, color: 'var(--gray-400)', margin: '0 0 20px', lineHeight: 1.5 }}>
-        Le temps de contrôle inclut les pauses entre le premier et le dernier scan du jour. Les délais de traitement sont des temps écoulés (nuits et week-ends compris, demandes annulées exclues).
+        Le temps de contrôle inclut les pauses entre le premier et le dernier scan du jour. Les délais de traitement ne comptent pas les heures de fermeture (de 20h30 à 5h30, heure de Paris) ; les week-ends et jours fériés restent comptés. Les demandes annulées sont exclues.
       </p>
     </div>
   )
