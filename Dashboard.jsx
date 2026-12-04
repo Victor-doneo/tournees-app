@@ -25,6 +25,9 @@ export default function Dashboard() {
   const [recentTours, setRecentTours] = useState([])
   const [loading, setLoading] = useState(true)
   const [nextDate, setNextDate] = useState('')
+  const [selDate, setSelDate] = useState('') // '' = en direct ; sinon jour de livraison choisi (lu dans l'historique)
+  const [histRow, setHistRow] = useState(null)
+  const [histErr, setHistErr] = useState('')
   const [recep, setRecep] = useState({ attendus: 0, recus: 0, groupages: 0, completes: 0, ok: true }) // réception du jour (suivi des groupages)
   const today = new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })
 
@@ -33,6 +36,18 @@ export default function Dashboard() {
     const interval = setInterval(fetchData, 30000)
     return () => clearInterval(interval)
   }, [])
+
+  useEffect(() => {
+    if (!selDate) { setHistRow(null); setHistErr(''); return }
+    let annule = false
+    ;(async () => {
+      setHistErr('')
+      const { data, error } = await supabase.from('dashboard_history').select('*').eq('jour', selDate).maybeSingle()
+      if (annule) return
+      if (error) { setHistErr(`${error.message} (migration supabase_migration_dashboard_history.sql lancée ?)`); setHistRow(null) } else setHistRow(data || null)
+    })()
+    return () => { annule = true }
+  }, [selDate])
 
   async function fetchData() {
     try {
@@ -102,9 +117,13 @@ export default function Dashboard() {
     </div>
   )
 
-  const pct = stats.total_parcels > 0
-    ? Math.round((stats.scanned_parcels / stats.total_parcels) * 100)
-    : 0
+  // Valeurs affichées : en direct, ou instantané enregistré du jour choisi
+  const hist = !!selDate
+  const v = hist
+    ? (histRow ? { tours: histRow.tournees, term: histRow.tournees_terminees, enCours: null, prep: histRow.colis_a_preparer, recus: histRow.colis_recus, comp: histRow.groupages_completes, grp: histRow.groupages, scan: histRow.colis_controles, wrong: histRow.anomalies_mauvaise_tournee, unk: histRow.anomalies_inconnus, ok: true } : null)
+    : { tours: stats.total_tours, term: stats.completed_tours, enCours: stats.in_progress_tours, prep: stats.total_parcels || 0, recus: recep.recus, comp: recep.completes, grp: recep.groupages, scan: stats.scanned_parcels || 0, wrong: stats.anomalies_wrong_tour || 0, unk: stats.anomalies_unknown || 0, ok: recep.ok }
+  const pct = v && v.prep > 0 ? Math.round((v.scan / v.prep) * 100) : 0
+  const jourFr = d => new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
 
   return (
     <>
@@ -119,27 +138,32 @@ export default function Dashboard() {
 
       <div className="page-body">
         <div className="card" style={{ marginBottom: 20 }}>
-          <div className="card-header" style={{ padding: '16px 22px' }}>
+          <div className="card-header" style={{ padding: '16px 22px', flexWrap: 'wrap' }}>
             <div>
               <div className="card-title">Indicateurs du jour</div>
-              <div style={{ fontSize: 12, color: 'var(--gray-400)', marginTop: 1, textTransform: 'capitalize' }}>{today}</div>
+              <div style={{ fontSize: 12, color: 'var(--gray-400)', marginTop: 1, textTransform: 'capitalize' }}>{hist ? `${jourFr(selDate)} · jour de livraison` : `${today} · en direct`}</div>
+            </div>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+              <input type="date" className="form-input" style={{ width: 'auto' }} value={selDate} onChange={e => setSelDate(e.target.value)} aria-label="Date des indicateurs" />
+              {hist && <button type="button" className="btn btn-sm btn-secondary" onClick={() => setSelDate('')}>En direct</button>}
             </div>
           </div>
-          <div style={{ padding: 22, display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))' }}>
-            <Indic label="Tournées à préparer" icon={<Truck size={18} color="var(--accent)" />} value={stats.total_tours}
-              sub={`${stats.completed_tours} terminée${stats.completed_tours > 1 ? 's' : ''} · ${stats.in_progress_tours} en cours`} />
-            <Indic label="Colis à préparer" icon={<Package size={18} color="var(--accent)" />} value={(stats.total_parcels || 0).toLocaleString('fr-FR')}
-              sub="d'après les PDF importés" />
-            <Indic label="Colis reçus" icon={<Package size={18} color="var(--accent)" />} value={recep.ok ? recep.recus.toLocaleString('fr-FR') : '—'}
-              sub={recep.ok ? `${recep.completes}/${recep.groupages} groupage${recep.groupages > 1 ? 's' : ''} complété${recep.completes > 1 ? 's' : ''} (attendus − manquants)` : 'données indisponibles'} />
-            <Indic label="Colis contrôlés" icon={<Package size={18} color="var(--green)" />} value={(stats.scanned_parcels || 0).toLocaleString('fr-FR')}
-              sub={`sur ${(stats.total_parcels || 0).toLocaleString('fr-FR')} à préparer`} />
-            <Indic label="Avancement contrôle" icon={<CheckCircle size={18} color="var(--green)" />} value={`${pct} %`}
-              progress={pct / 100} color="var(--green)" sub="colis contrôlés / colis à préparer" />
-            <Indic label="Anomalies" icon={<AlertTriangle size={18} color="var(--orange)" />} value={(stats.anomalies_wrong_tour || 0) + (stats.anomalies_unknown || 0)}
-              alert={(stats.anomalies_wrong_tour + stats.anomalies_unknown) > 0}
-              sub={`${stats.anomalies_wrong_tour || 0} mauvaise tournée · ${stats.anomalies_unknown || 0} inconnus`} />
-          </div>
+          {histErr && <div style={{ padding: '12px 22px', fontSize: 13, color: 'var(--red, #b91c1c)' }}>{histErr}</div>}
+          {!v ? (
+            <div style={{ padding: 28, textAlign: 'center', color: 'var(--gray-400)', fontSize: 13 }}>Aucun instantané enregistré pour ce jour.</div>
+          ) : (
+            <div style={{ padding: 22, display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))' }}>
+              <Indic label="Tournées à préparer" icon={<Truck size={18} color="var(--accent)" />} value={v.tours}
+                sub={v.enCours == null ? `${v.term} terminée${v.term > 1 ? 's' : ''}` : `${v.term} terminée${v.term > 1 ? 's' : ''} · ${v.enCours} en cours`} />
+              <Indic label="Colis à préparer" icon={<Package size={18} color="var(--accent)" />} value={(v.prep || 0).toLocaleString('fr-FR')} sub="d'après les PDF importés" />
+              <Indic label="Colis reçus" icon={<Package size={18} color="var(--accent)" />} value={v.ok ? (v.recus || 0).toLocaleString('fr-FR') : '—'}
+                sub={v.ok ? `${v.comp}/${v.grp} groupage${v.grp > 1 ? 's' : ''} complété${v.comp > 1 ? 's' : ''} (attendus − manquants)` : 'données indisponibles'} />
+              <Indic label="Colis contrôlés" icon={<Package size={18} color="var(--green)" />} value={(v.scan || 0).toLocaleString('fr-FR')} sub={`sur ${(v.prep || 0).toLocaleString('fr-FR')} à préparer`} />
+              <Indic label="Avancement contrôle" icon={<CheckCircle size={18} color="var(--green)" />} value={`${pct} %`} progress={pct / 100} color="var(--green)" sub="colis contrôlés / colis à préparer" />
+              <Indic label="Anomalies" icon={<AlertTriangle size={18} color="var(--orange)" />} value={(v.wrong || 0) + (v.unk || 0)} alert={(v.wrong || 0) + (v.unk || 0) > 0}
+                sub={`${v.wrong || 0} mauvaise tournée · ${v.unk || 0} inconnus`} />
+            </div>
+          )}
         </div>
         <DashboardStats />
       </div>
