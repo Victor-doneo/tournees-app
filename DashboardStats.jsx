@@ -192,9 +192,12 @@ function GraphEvolution({ histo }) {
   const idx = hover ? data.findIndex(d => d.jour === hover.jour) : -1
   const grand = data.length > 40
   return (
-    <div style={{ padding: '16px 22px 18px', minWidth: 0 }}>
-      <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', fontSize: 12, color: 'var(--gray-500)', marginBottom: 6 }}>
-        {SERIES.map(s => <span key={s.k} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><span style={{ width: 10, height: 10, borderRadius: s.axe === 'd' ? 2 : 999, background: s.couleur, display: 'inline-block' }} />{s.nom}{s.axe === 'd' ? ' (axe de droite)' : ''}</span>)}
+    <div style={{ padding: 22, minWidth: 0 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', flexWrap: 'wrap', gap: 8, marginBottom: 4 }}>
+        <span style={{ fontFamily: 'var(--font-display)', fontWeight: 600, fontSize: 14, color: 'var(--gray-800)' }}>Colis et tournées par jour</span>
+        <span style={{ display: 'inline-flex', gap: 14, flexWrap: 'wrap', fontSize: 12, color: 'var(--gray-500)' }}>
+          {SERIES.map(s => <span key={s.k} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><span style={{ width: 10, height: 10, borderRadius: s.axe === 'd' ? 2 : 999, background: s.couleur, display: 'inline-block' }} />{s.nom}{s.axe === 'd' ? ' (axe de droite)' : ''}</span>)}
+        </span>
       </div>
       <div ref={box} style={{ position: 'relative' }}>
         <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', height: 'auto', display: 'block', fontFamily: 'var(--font-body)' }} role="img" aria-label="Évolution quotidienne : colis reçus, colis à préparer et nombre de tournées" onMouseLeave={() => setHover(null)}>
@@ -205,7 +208,11 @@ function GraphEvolution({ histo }) {
               <text x={W - R + 8} y={yv(topD * k / 4, 'd') + 4} textAnchor="start" fontSize="11" fill="var(--orange, #ea580c)">{topD * k / 4}</text>
             </g>
           ))}
+          <defs>
+            {SERIES.filter(s => s.axe === 'g').map(s => <linearGradient key={s.k} id={`evo-${s.k}`} x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor={s.couleur} stopOpacity="0.18" /><stop offset="100%" stopColor={s.couleur} stopOpacity="0" /></linearGradient>)}
+          </defs>
           <line x1={L} x2={W - R} y1={H - B} y2={H - B} stroke="var(--gray-200, #e5e7eb)" />
+          {data.length > 1 && SERIES.filter(s => s.axe === 'g').map(s => <path key={'a' + s.k} d={`${path(s)} L${x(data.length - 1).toFixed(1)},${(H - B).toFixed(1)} L${x(0).toFixed(1)},${(H - B).toFixed(1)} Z`} fill={`url(#evo-${s.k})`} />)}
           {idx >= 0 && <line x1={x(idx)} x2={x(idx)} y1={T} y2={H - B} stroke="var(--gray-300, #d1d5db)" strokeDasharray="3 3" />}
           {SERIES.map(s => data.length > 1 && <path key={s.k} d={path(s)} fill="none" stroke={s.couleur} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" strokeDasharray={s.axe === 'd' ? '5 4' : undefined} />)}
           {SERIES.map(s => data.map((d, i) => s.axe === 'd'
@@ -219,7 +226,7 @@ function GraphEvolution({ histo }) {
           ))}
         </svg>
         {hover && idx >= 0 && (
-          <div style={{ position: 'absolute', left: `${(x(idx) / W) * 100}%`, top: 8, transform: `translateX(${idx > data.length * 0.6 ? 'calc(-100% - 12px)' : '12px'})`, background: 'var(--gray-800, #1f2937)', color: '#fff', borderRadius: 8, padding: '8px 10px', fontSize: 12, lineHeight: 1.5, pointerEvents: 'none', whiteSpace: 'nowrap', boxShadow: '0 4px 12px rgba(0,0,0,.18)', zIndex: 2 }}>
+          <div style={{ position: 'absolute', left: `${(x(idx) / W) * 100}%`, top: `${(Math.min(...SERIES.map(s => yv(hover[s.k] || 0, s.axe))) / H) * 100}%`, transform: `translate(${idx > data.length * 0.6 ? 'calc(-100% - 12px)' : '12px'}, -10%)`, background: 'var(--gray-800, #1f2937)', color: '#fff', borderRadius: 8, padding: '8px 10px', fontSize: 12, lineHeight: 1.5, pointerEvents: 'none', whiteSpace: 'nowrap', boxShadow: '0 4px 12px rgba(0,0,0,.18)', zIndex: 2 }}>
             <div style={{ fontWeight: 600 }}>{fr(hover.jour)}</div>
             {SERIES.map(s => <div key={s.k}><span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: s.axe === 'd' ? 2 : 999, background: s.couleur, marginRight: 6 }} />{s.nom} : <b>{Number(hover[s.k] || 0).toLocaleString('fr-FR')}</b></div>)}
           </div>
