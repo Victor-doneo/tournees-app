@@ -87,6 +87,9 @@ const pHour = iso => Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe
 const pDay = iso => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(new Date(iso))
 const nowIso = new Date().toISOString()
 const after18 = pHour(nowIso) >= 18
+// Demande « réceptionné dans REFLEX mais accusé de réception non effectué dans Superflash » : envoyée à partir de 19h30 (heure de Paris)
+const parisMin = (() => { const x = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date()).split(':').map(Number); return x[0] * 60 + x[1] })()
+const after1930 = parisMin >= 19 * 60 + 30
 const verifGroups = new Map()
 {
   const { data, error } = await sb.from('return_labels')
@@ -521,6 +524,7 @@ if (lateCheck.length) {
     const ids = g.labels.map(l => l.id)
     const tours = [...new Set(g.labels.map(l => `${l.tour_code || '—'} du ${l.task_date.split('-').reverse().join('.')}`))].join(', ')
     if (g.found) {
+      if (!after1930) continue // la demande n'est envoyée qu'à partir de 19h30 (le colis sera revu au prochain passage)
       // Réceptionné dans REFLEX mais accusé de réception non fait dans Superflash -> demande à DONEO (mettre le colis en « réceptionné » dans Superflash)
       const ligne = g.date ? `ligne ${ARTICLE_USER} du ${g.date}` : 'ligne de réception'
       const row = {
