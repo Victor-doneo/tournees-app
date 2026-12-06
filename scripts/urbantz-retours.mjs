@@ -368,21 +368,35 @@ await purgeFailedCollect()
 // Rattrapage : étiquettes sans tournée reconnue (tournée importée dans l'application après leur lecture) -> on retente le rapprochement
 {
   const { data: orph } = await sb.from('return_labels').select('id, task_date, round_name').is('tour_code', null).not('round_name', 'is', null).gte('task_date', new Date(Date.parse(day + 'T12:00:00Z') - 14 * 864e5).toISOString().slice(0, 10))
+  // Référentiel complet : une tournée de référence (nom + alias Urbantz) reconnaît le colis même si la tournée n'existe plus dans l'application ce jour-là
+  let { data: refs, error: re } = await sb.from('tours_references').select('name, urbantz_alias')
+  if (re) ({ data: refs } = await sb.from('tours_references').select('name'))
+  const refCodes = (refs || []).map(r => r.name).filter(Boolean)
+  const refAlias = new Map()
+  for (const r of refs || []) for (const a of String(r.urbantz_alias || '').split(/[,;\s]+/).filter(Boolean)) refAlias.set(a.toUpperCase(), r.name)
+  const find = (n, codes, alias) => {
+    const c = [...codes].sort((a, b) => b.length - a.length).find(c => { const i = n.indexOf(String(c).toUpperCase()); return i >= 0 && !/\d/.test(n[i + String(c).length] || '') })
+    if (c) return c
+    for (const [a, code] of [...alias].sort((x, y) => y[0].length - x[0].length)) { const i = n.indexOf(a); if (i >= 0 && !/\d/.test(n[i + a.length] || '')) return code }
+    return null
+  }
   const byDate = new Map()
   for (const l of orph || []) { if (!byDate.has(l.task_date)) byDate.set(l.task_date, []); byDate.get(l.task_date).push(l) }
   let fixed = 0
   for (const [d, ls] of byDate) {
     const { data: dd } = await sb.from('delivery_dates').select('id').eq('delivery_date', d).maybeSingle()
-    if (!dd) continue
-    let { data: tt, error: tte } = await sb.from('tours').select('name, tours_references(name, urbantz_alias)').eq('delivery_date_id', dd.id)
-    if (tte) ({ data: tt } = await sb.from('tours').select('name, tours_references(name)').eq('delivery_date_id', dd.id))
-    const dayCodes = (tt || []).map(t => t.tours_references?.name || t.name)
+    let tt = []
+    if (dd) {
+      let r1 = await sb.from('tours').select('name, tours_references(name, urbantz_alias)').eq('delivery_date_id', dd.id)
+      if (r1.error) r1 = await sb.from('tours').select('name, tours_references(name)').eq('delivery_date_id', dd.id)
+      tt = r1.data || []
+    }
+    const dayCodes = tt.map(t => t.tours_references?.name || t.name)
     const dayAlias = new Map()
-    for (const t of tt || []) for (const a of String(t.tours_references?.urbantz_alias || '').split(/[,;\s]+/).filter(Boolean)) dayAlias.set(a.toUpperCase(), t.tours_references?.name || t.name)
+    for (const t of tt) for (const a of String(t.tours_references?.urbantz_alias || '').split(/[,;\s]+/).filter(Boolean)) dayAlias.set(a.toUpperCase(), t.tours_references?.name || t.name)
     for (const l of ls) {
       const n = String(l.round_name || '').toUpperCase().replace(/^TA830CAMION/, '')
-      let c = [...dayCodes].sort((a, b) => b.length - a.length).find(c => { const i = n.indexOf(String(c).toUpperCase()); return i >= 0 && !/\d/.test(n[i + String(c).length] || '') })
-      if (!c) for (const [a, code] of dayAlias) { const i = n.indexOf(a); if (i >= 0 && !/\d/.test(n[i + a.length] || '')) { c = code; break } }
+      const c = find(n, dayCodes, dayAlias) || find(n, refCodes, refAlias)
       if (c) { if (!DRY_RUN) await sb.from('return_labels').update({ tour_code: c }).eq('id', l.id); fixed++ }
     }
   }
