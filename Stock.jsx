@@ -6,6 +6,7 @@ const parisDay = d => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris
 const fr = d => d ? new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) : ''
 
 export default function Stock() {
+  const [refs, setRefs] = useState(new Set()) // codes des tournées de référence (emplacement = tournée -> « Planifié »)
   const [jours, setJours] = useState([]) // relevés disponibles
   const [jour, setJour] = useState('')
   const [rows, setRows] = useState([])
@@ -13,6 +14,17 @@ export default function Stock() {
   const [qual, setQual] = useState('') // filtre qualité (LIV, REP, CAR…)
   const [err, setErr] = useState('')
   const [loading, setLoading] = useState(true)
+
+  useEffect(() => {
+    (async () => {
+      let { data, error } = await supabase.from('tours_references').select('name, urbantz_alias')
+      if (error) ({ data } = await supabase.from('tours_references').select('name'))
+      const norm = s => String(s || '').toUpperCase().replace(/\s+/g, '')
+      const s = new Set()
+      for (const r of data || []) { if (r.name) s.add(norm(r.name)); for (const a of String(r.urbantz_alias || '').split(/[,;\s]+/).filter(Boolean)) s.add(norm(a)) }
+      setRefs(s)
+    })()
+  }, [])
 
   useEffect(() => {
     (async () => {
@@ -38,16 +50,20 @@ export default function Stock() {
     return () => { stop = true }
   }, [jour])
 
-  const qualite = r => (r.extra?.qualite || '').trim() || '—'
+  // Une livraison (LIV) dont l'emplacement est une tournée de référence est « Planifié » : elle ne se mélange pas aux autres LIV
+  const qualite = r => {
+    const k = (r.extra?.qualite || '').trim() || '—'
+    return k === 'LIV' && refs.has(String(r.emplacement || '').toUpperCase().replace(/\s+/g, '')) ? 'Planifié' : k
+  }
   const parQualite = useMemo(() => {
     const m = {}
     for (const r of rows) { const k = qualite(r); m[k] = (m[k] || 0) + (Number(r.quantite) || 1) }
     return Object.entries(m).sort((a, b) => b[1] - a[1])
-  }, [rows])
+  }, [rows, refs])
   const shown = useMemo(() => {
     const k = q.trim().toUpperCase()
     return rows.filter(r => (!qual || qualite(r) === qual) && (!k || `${r.reference || ''} ${r.designation || ''} ${r.emplacement || ''} ${qualite(r)}`.toUpperCase().includes(k)))
-  }, [rows, q, qual])
+  }, [rows, q, qual, refs])
   const total = useMemo(() => shown.reduce((s, r) => s + (Number(r.quantite) || 0), 0), [shown])
   const run = jours.find(j => j.jour === jour)
 
