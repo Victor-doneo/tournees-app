@@ -56,6 +56,7 @@ export default function ZonePicker({ selectedId = null, readOnly = false, onSele
     if (!el) return
     const measure = () => setFit(Math.max(0.2, Math.min(1.5, el.clientWidth / CANVAS_W)))
     measure()
+    if (typeof ResizeObserver === 'undefined') { window.addEventListener('resize', measure); return () => window.removeEventListener('resize', measure) }
     const ro = new ResizeObserver(measure)
     ro.observe(el)
     return () => ro.disconnect()

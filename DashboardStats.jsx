@@ -2,6 +2,14 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from './supabase'
 import { PackageCheck, ScanLine, MessageSquareReply, History } from 'lucide-react'
 
+// Surveille la largeur d'un élément. ResizeObserver n'existe pas sur les anciens navigateurs (PDA Android / Chrome < 64) : repli sur l'événement resize
+function surveiller(el, maj) {
+  maj()
+  if (typeof ResizeObserver !== 'undefined') { const ro = new ResizeObserver(maj); ro.observe(el); return () => ro.disconnect() }
+  window.addEventListener('resize', maj); const t = setTimeout(maj, 300)
+  return () => { window.removeEventListener('resize', maj); clearTimeout(t) }
+}
+
 const parisDay = d => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(d)
 const addDays = (iso, n) => parisDay(new Date(Date.parse(iso + 'T12:00:00Z') + n * 864e5))
 const fr = d => d.split('-').reverse().join('/')
@@ -69,7 +77,7 @@ function GraphJours({ titre, serie, moyenne, unite = 'par groupage', gid }) {
   useEffect(() => {
     const el = box.current; if (!el) return
     const maj = () => setCw(Math.max(280, Math.min(900, Math.round(el.getBoundingClientRect().width))))
-    maj(); const ro = new ResizeObserver(maj); ro.observe(el); return () => ro.disconnect()
+    return surveiller(el, maj)
   }, [])
   if (!serie.length) return <div style={{ padding: 24, color: 'var(--gray-400)', fontSize: 13, textAlign: 'center' }}>Aucune donnée sur la période.</div>
   const W = cw, H = cw < 460 ? 230 : 260, L = cw < 460 ? 42 : 50, R = 14, T = 16, B = 32
@@ -172,7 +180,7 @@ function GraphEvolution({ histo }) {
   useEffect(() => {
     const el = box.current; if (!el) return
     const maj = () => setCw(Math.max(280, Math.min(1000, Math.round(el.getBoundingClientRect().width))))
-    maj(); const ro = new ResizeObserver(maj); ro.observe(el); return () => ro.disconnect()
+    return surveiller(el, maj)
   }, [])
   const data = [...histo].reverse()
   if (!data.length) return <div style={{ padding: 24, color: 'var(--gray-400)', fontSize: 13, textAlign: 'center' }}>Aucun instantané sur la période.</div>
