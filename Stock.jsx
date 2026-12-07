@@ -10,6 +10,7 @@ export default function Stock() {
   const [jour, setJour] = useState('')
   const [rows, setRows] = useState([])
   const [q, setQ] = useState('')
+  const [qual, setQual] = useState('') // filtre qualité (LIV, REP, CAR…)
   const [err, setErr] = useState('')
   const [loading, setLoading] = useState(true)
 
@@ -37,16 +38,22 @@ export default function Stock() {
     return () => { stop = true }
   }, [jour])
 
+  const qualite = r => (r.extra?.qualite || '').trim() || '—'
+  const parQualite = useMemo(() => {
+    const m = {}
+    for (const r of rows) { const k = qualite(r); m[k] = (m[k] || 0) + (Number(r.quantite) || 1) }
+    return Object.entries(m).sort((a, b) => b[1] - a[1])
+  }, [rows])
   const shown = useMemo(() => {
     const k = q.trim().toUpperCase()
-    return k ? rows.filter(r => `${r.reference || ''} ${r.designation || ''} ${r.emplacement || ''}`.toUpperCase().includes(k)) : rows
-  }, [rows, q])
+    return rows.filter(r => (!qual || qualite(r) === qual) && (!k || `${r.reference || ''} ${r.designation || ''} ${r.emplacement || ''} ${qualite(r)}`.toUpperCase().includes(k)))
+  }, [rows, q, qual])
   const total = useMemo(() => shown.reduce((s, r) => s + (Number(r.quantite) || 0), 0), [shown])
   const run = jours.find(j => j.jour === jour)
 
   const exportCsv = () => {
     const esc = v => `"${String(v ?? '').replace(/"/g, '""')}"`
-    const csv = ['Référence;Désignation;Quantité;Emplacement', ...shown.map(r => [r.reference, r.designation, r.quantite, r.emplacement].map(esc).join(';'))].join('\n')
+    const csv = ['Référence;Désignation;Qualité;Quantité;Emplacement;Date de réception', ...shown.map(r => [r.reference, r.designation, qualite(r), r.quantite, r.emplacement, r.extra?.date_reception].map(esc).join(';'))].join('\n')
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' })); a.download = `stock-${jour}.csv`; a.click()
   }
 
@@ -75,22 +82,28 @@ export default function Stock() {
             <Search size={14} style={{ position: 'absolute', left: 26, top: 21, color: 'var(--gray-400)' }} />
             <input className="form-input" placeholder="Rechercher une référence, une désignation ou un emplacement" value={q} onChange={e => setQ(e.target.value)} style={{ paddingLeft: 32, width: '100%' }} />
           </div>
+          {parQualite.length > 0 && (
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', padding: '10px 16px', borderBottom: '1px solid var(--gray-100)' }}>
+              <button className={`btn btn-sm ${!qual ? 'btn-primary' : 'btn-secondary'}`} onClick={() => setQual('')}>Toutes ({rows.length})</button>
+              {parQualite.map(([k, n]) => <button key={k} className={`btn btn-sm ${qual === k ? 'btn-primary' : 'btn-secondary'}`} onClick={() => setQual(qual === k ? '' : k)}>{k} ({n})</button>)}
+            </div>
+          )}
           {loading ? <div className="loading-center" style={{ padding: 32 }}><div className="spinner dark" /></div>
             : !jours.length ? <div className="empty-state" style={{ padding: 32 }}><Boxes size={32} className="empty-state-icon" /><p className="empty-state-title">Aucun relevé de stock pour l'instant</p><p className="empty-state-sub">Le premier relevé apparaîtra après le prochain passage du robot du soir.</p></div>
             : (
               <div style={{ overflowX: 'auto' }}>
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
                   <thead><tr style={{ textAlign: 'left', color: 'var(--gray-500)', fontSize: 12 }}>
-                    <th style={{ padding: '8px 16px' }}>Référence</th><th>Désignation</th><th style={{ textAlign: 'right' }}>Quantité</th><th style={{ padding: '0 16px' }}>Emplacement</th>
+                    <th style={{ padding: '8px 16px' }}>Référence</th><th>Désignation</th><th>Qualité</th><th style={{ textAlign: 'right' }}>Quantité</th><th style={{ padding: '0 16px' }}>Emplacement</th>
                   </tr></thead>
                   <tbody>
                     {shown.slice(0, 1000).map((r, i) => (
                       <tr key={i} style={{ borderTop: '1px solid var(--gray-100)' }}>
-                        <td style={{ padding: '7px 16px', fontWeight: 600 }}>{r.reference}</td><td>{r.designation}</td>
+                        <td style={{ padding: '7px 16px', fontWeight: 600 }}>{r.reference}</td><td>{r.designation}</td><td>{qualite(r)}</td>
                         <td style={{ textAlign: 'right' }}>{r.quantite ?? ''}</td><td style={{ padding: '0 16px' }}>{r.emplacement}</td>
                       </tr>
                     ))}
-                    <tr style={{ borderTop: '2px solid var(--gray-200, #e5e7eb)', fontWeight: 700 }}><td style={{ padding: '8px 16px' }}>Total ({shown.length} lignes)</td><td /><td style={{ textAlign: 'right' }}>{total}</td><td /></tr>
+                    <tr style={{ borderTop: '2px solid var(--gray-200, #e5e7eb)', fontWeight: 700 }}><td style={{ padding: '8px 16px' }}>Total ({shown.length} lignes)</td><td /><td /><td style={{ textAlign: 'right' }}>{total}</td><td /></tr>
                   </tbody>
                 </table>
                 {shown.length > 1000 && <div style={{ padding: 10, fontSize: 12, color: 'var(--gray-400)' }}>Affichage limité aux 1 000 premières lignes : affine la recherche ou exporte en CSV.</div>}
