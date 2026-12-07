@@ -1,0 +1,103 @@
+import { useEffect, useMemo, useState } from 'react'
+import { supabase } from './supabase'
+import { Boxes, Search, Download } from 'lucide-react'
+
+const parisDay = d => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(d)
+const fr = d => d ? new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) : ''
+
+export default function Stock() {
+  const [jours, setJours] = useState([]) // relevés disponibles
+  const [jour, setJour] = useState('')
+  const [rows, setRows] = useState([])
+  const [q, setQ] = useState('')
+  const [err, setErr] = useState('')
+  const [loading, setLoading] = useState(true)
+
+  useEffect(() => {
+    (async () => {
+      const { data, error } = await supabase.from('stock_runs').select('jour, lignes, updated_at').order('jour', { ascending: false }).limit(120)
+      if (error) { setErr(`${error.message} (migration supabase_migration_stock.sql lancée ?)`); setLoading(false); return }
+      setJours(data || []); setJour(data?.[0]?.jour || ''); if (!data?.length) setLoading(false)
+    })()
+  }, [])
+
+  useEffect(() => {
+    if (!jour) return
+    let stop = false
+    ;(async () => {
+      setLoading(true)
+      const all = []
+      for (let from = 0; ; from += 1000) {
+        const { data, error } = await supabase.from('stock_snapshots').select('reference, designation, quantite, emplacement, extra').eq('jour', jour).order('reference').range(from, from + 999)
+        if (error) { if (!stop) setErr(error.message); break }
+        all.push(...(data || [])); if ((data || []).length < 1000) break
+      }
+      if (!stop) { setRows(all); setLoading(false) }
+    })()
+    return () => { stop = true }
+  }, [jour])
+
+  const shown = useMemo(() => {
+    const k = q.trim().toUpperCase()
+    return k ? rows.filter(r => `${r.reference || ''} ${r.designation || ''} ${r.emplacement || ''}`.toUpperCase().includes(k)) : rows
+  }, [rows, q])
+  const total = useMemo(() => shown.reduce((s, r) => s + (Number(r.quantite) || 0), 0), [shown])
+  const run = jours.find(j => j.jour === jour)
+
+  const exportCsv = () => {
+    const esc = v => `"${String(v ?? '').replace(/"/g, '""')}"`
+    const csv = ['Référence;Désignation;Quantité;Emplacement', ...shown.map(r => [r.reference, r.designation, r.quantite, r.emplacement].map(esc).join(';'))].join('\n')
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' })); a.download = `stock-${jour}.csv`; a.click()
+  }
+
+  return (
+    <>
+      <div className="page-header">
+        <h2 className="page-title">Stock</h2>
+        <p className="page-subtitle">Relevé du stock REFLEX, récupéré chaque soir après l'envoi du mail de fin de journée</p>
+      </div>
+      <div className="page-body">
+        {err && <div className="card" style={{ padding: 14, color: 'var(--red)', marginBottom: 16 }}>{err}</div>}
+        <div className="card" style={{ overflow: 'hidden' }}>
+          <div className="card-header" style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', justifyContent: 'space-between' }}>
+            <div>
+              <div className="card-title">{jour ? `Stock du ${fr(jour)}` : 'Aucun relevé'}</div>
+              {run && <div style={{ fontSize: 12, color: 'var(--gray-400)', marginTop: 1 }}>{run.lignes} lignes · relevé à {new Date(run.updated_at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Paris' })}</div>}
+            </div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+              <select className="form-input" value={jour} onChange={e => setJour(e.target.value)} style={{ padding: '6px 10px' }}>
+                {jours.map(j => <option key={j.jour} value={j.jour}>{j.jour.split('-').reverse().join('/')}</option>)}
+              </select>
+              <button className="btn btn-secondary btn-sm" onClick={exportCsv} disabled={!shown.length}><Download size={14} /> CSV</button>
+            </div>
+          </div>
+          <div style={{ padding: '10px 16px', borderBottom: '1px solid var(--gray-100)', position: 'relative' }}>
+            <Search size={14} style={{ position: 'absolute', left: 26, top: 21, color: 'var(--gray-400)' }} />
+            <input className="form-input" placeholder="Rechercher une référence, une désignation ou un emplacement" value={q} onChange={e => setQ(e.target.value)} style={{ paddingLeft: 32, width: '100%' }} />
+          </div>
+          {loading ? <div className="loading-center" style={{ padding: 32 }}><div className="spinner dark" /></div>
+            : !jours.length ? <div className="empty-state" style={{ padding: 32 }}><Boxes size={32} className="empty-state-icon" /><p className="empty-state-title">Aucun relevé de stock pour l'instant</p><p className="empty-state-sub">Le premier relevé apparaîtra après le prochain passage du robot du soir.</p></div>
+            : (
+              <div style={{ overflowX: 'auto' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+                  <thead><tr style={{ textAlign: 'left', color: 'var(--gray-500)', fontSize: 12 }}>
+                    <th style={{ padding: '8px 16px' }}>Référence</th><th>Désignation</th><th style={{ textAlign: 'right' }}>Quantité</th><th style={{ padding: '0 16px' }}>Emplacement</th>
+                  </tr></thead>
+                  <tbody>
+                    {shown.slice(0, 1000).map((r, i) => (
+                      <tr key={i} style={{ borderTop: '1px solid var(--gray-100)' }}>
+                        <td style={{ padding: '7px 16px', fontWeight: 600 }}>{r.reference}</td><td>{r.designation}</td>
+                        <td style={{ textAlign: 'right' }}>{r.quantite ?? ''}</td><td style={{ padding: '0 16px' }}>{r.emplacement}</td>
+                      </tr>
+                    ))}
+                    <tr style={{ borderTop: '2px solid var(--gray-200, #e5e7eb)', fontWeight: 700 }}><td style={{ padding: '8px 16px' }}>Total ({shown.length} lignes)</td><td /><td style={{ textAlign: 'right' }}>{total}</td><td /></tr>
+                  </tbody>
+                </table>
+                {shown.length > 1000 && <div style={{ padding: 10, fontSize: 12, color: 'var(--gray-400)' }}>Affichage limité aux 1 000 premières lignes : affine la recherche ou exporte en CSV.</div>}
+              </div>
+            )}
+        </div>
+      </div>
+    </>
+  )
+}

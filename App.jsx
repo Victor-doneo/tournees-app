@@ -5,6 +5,7 @@ import AdminLayout from './AdminLayout'
 import OperatorLayout from './OperatorLayout'
 import Dashboard from './Dashboard'
 import DashboardTransport from './DashboardTransport'
+import Stock from './Stock'
 import ColisNonRapatries from './ColisNonRapatries'
 import CarrierLayout from './CarrierLayout'
 import AccountSettings from './AccountSettings'
@@ -99,6 +100,7 @@ export default function App() {
       <Route path="/admin" element={<PrivateRoute roles={['admin']}><AdminLayout /></PrivateRoute>}>
         <Route index element={<Dashboard />} />
         <Route path="dashboard-transport" element={<DashboardTransport />} />
+        <Route path="stock" element={<Stock />} />
         <Route path="tours" element={<Tours />} />
         <Route path="upload" element={<UploadPDF />} />
         <Route path="users" element={<Users />} />
