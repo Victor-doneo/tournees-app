@@ -52,7 +52,8 @@ await inp.click().catch(() => {}); await inp.fill('').catch(() => {}); await inp
 const items = await page.evaluate(() => [...document.querySelectorAll('.dijitMenuItem, [role=option], li, .dijitReset')].filter(e => e.offsetParent !== null).map(e => e.textContent.trim().replace(/\s+/g, ' ').slice(0, 90)).filter(Boolean))
 console.log('Entrées proposées :', JSON.stringify([...new Set(items)].slice(0, 25)))
 await shot('gei-menu')
-const hit = page.getByText(/HF[A-Z]{2}\d{2}/).filter({ visible: true }).first()
+const CODE = process.env.CODE || 'HFGEG1' // « Gestion des GEI » ; autres : HCGE30 (par article), HCGE40 (par emplacement)
+const hit = page.getByText(new RegExp(`^Gestion des GEI.*\\(${CODE}\\)`)).or(page.getByText(new RegExp(`\\(${CODE}\\)`))).filter({ visible: true }).first()
 if (!(await hit.count())) { console.log('Aucune entrée HF…… trouvée'); await browser.close(); process.exit(1) }
 console.log('Entrée ouverte :', (await hit.textContent()).trim().slice(0, 90))
 await hit.dblclick().catch(() => {}); await sleep(8000); await shot('gei-ecran')
@@ -75,7 +76,7 @@ const decrire = async nom => {
 }
 await decrire('écran Gestion des GEI')
 // « Valider » = lancer la recherche (aucune écriture)
-const val = page.locator('button, .dijitButtonNode, .dijitButtonText', { hasText: /^Valider$/ }).filter({ visible: true }).first()
+const val = page.locator('button, .dijitButtonNode, .dijitButtonText', { hasText: /^(Valider|OK)$/ }).filter({ visible: true }).first()
 if (await val.count()) { await val.dblclick().catch(() => {}); await sleep(6000); console.log('Valider cliqué') } else console.log('Bouton Valider introuvable')
 await shot('gei-apres-valider')
 const info2 = await decrire('après Valider')
