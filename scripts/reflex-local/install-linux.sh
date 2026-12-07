@@ -98,8 +98,7 @@ chmod +x "$DIR/run-eta.sh"; chown "$USER_SVC":"$USER_SVC" "$DIR/run-eta.sh"
 cat > "$DIR/run-stock.sh" <<'RUN7'
 #!/usr/bin/env bash
 cd /opt/superflash-reflex
-exec 9>.lock; flock -w 600 9 || { echo "$(date '+%F %T') verrou occupé (attente dépassée)"; exit 0; }
-echo "=== stock $(date '+%F %T') ==="
+exec 9>.lock; flock -w 120 9 || { echo "$(date '+%F %T') verrou occupé (attente dépassée)"; exit 0; }
 curl -fsSL "https://raw.githubusercontent.com/Victor-doneo/tournees-app/main/scripts/reflex-stock.mjs?t=$(date +%s)" -o reflex-stock.mjs || echo "téléchargement du script impossible : version précédente utilisée"
 node --env-file=.env reflex-stock.mjs
 RUN7
@@ -140,7 +139,7 @@ SHELL=/bin/bash
 7,27,47 10-20 * * 1-6 $USER_SVC $DIR/run-urbantz-retours.sh >> /var/log/superflash-reflex.log 2>&1
 12,42 10-14 * * 1-6 $USER_SVC $DIR/run-urbantz-import.sh >> /var/log/superflash-reflex.log 2>&1
 */2 10-20 * * 1-6 $USER_SVC $DIR/run-urbantz-maj.sh >> /var/log/superflash-reflex.log 2>&1
-0,30 21 * * 1-6 $USER_SVC $DIR/run-stock.sh >> /var/log/superflash-reflex.log 2>&1
+*/5 17-23 * * 1-6 $USER_SVC $DIR/run-stock.sh >> /var/log/superflash-reflex.log 2>&1
 CRON
 chmod 644 /etc/cron.d/superflash-reflex
 cat > /etc/logrotate.d/superflash-reflex <<LR

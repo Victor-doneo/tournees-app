@@ -148,7 +148,11 @@ export default function Tours() {
           },
           body: JSON.stringify({ date }),
         })
-        if (emailRes.ok) toast.success('Rapport envoyé par email !')
+        if (emailRes.ok) {
+          toast.success('Rapport envoyé par email !')
+          // Le robot du stock (REFLEX) se déclenche après cet envoi
+          try { await supabase.from('stock_triggers').upsert({ jour: new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(new Date()), sent_at: new Date().toISOString() }) } catch {}
+        }
         else toast.error('Contrôle validé mais erreur envoi email.')
       } catch (emailErr) {
         console.error('Erreur envoi email:', emailErr)

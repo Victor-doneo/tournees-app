@@ -1,11 +1,26 @@
 // Relevé du STOCK REFLEX (LECTURE SEULE) : « Gestion des GEI » (HFGEG1) -> GEI -> OK -> défilement de toute la grille.
-// Enregistre un relevé par jour dans stock_snapshots / stock_runs (Supabase). Prévu une fois par soir, après le mail de fin de journée.
+// Enregistre un relevé par jour dans stock_snapshots / stock_runs (Supabase). Se déclenche après l'envoi du mail de fin de journée (stock_triggers) ; repli à 22h30.
 // Env : REFLEX_USER, REFLEX_PASSWORD, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY ; facultatif DRY_RUN=1 (rien n'est écrit)
 import { chromium } from 'playwright'
 import { createClient } from '@supabase/supabase-js'
 const { REFLEX_USER, REFLEX_PASSWORD, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, BROWSER_CHANNEL, DRY_RUN } = process.env
 for (const [k, v] of Object.entries({ REFLEX_USER, REFLEX_PASSWORD, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY })) if (!v) { console.log(`Secret manquant : ${k} — étape ignorée`); process.exit(0) }
 const sb = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
+const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(new Date())
+// Déclenchement : le mail de fin de journée a été envoyé aujourd'hui (stock_triggers) et le relevé n'a pas encore été fait après cet envoi.
+// Repli : à partir de 22h30, si rien n'a été relevé aujourd'hui, on lance quand même. FORCE=1 : lancement immédiat.
+if (!process.env.FORCE) {
+  const [{ data: trg, error: te }, { data: run }] = await Promise.all([
+    sb.from('stock_triggers').select('sent_at').eq('jour', today).maybeSingle(),
+    sb.from('stock_runs').select('updated_at').eq('jour', today).maybeSingle(),
+  ])
+  const hm = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date()).split(':').map(Number)
+  const tard = hm[0] * 60 + hm[1] >= 22 * 60 + 30
+  if (te) console.log('stock_triggers illisible (migration supabase_migration_stock_trigger.sql lancée ?) :', te.message)
+  const attendu = trg?.sent_at ? !run || Date.parse(run.updated_at) < Date.parse(trg.sent_at) : (tard && !run)
+  if (!attendu) process.exit(0) // rien à faire pour l'instant (silencieux)
+  console.log(trg?.sent_at ? `Mail de fin de journée envoyé à ${trg.sent_at} : relevé du stock` : 'Repli 22h30 : relevé du stock sans envoi du mail')
+}
 
 // BROWSER_CHANNEL=chrome : utilise le Chrome installé sur le PC (évite de télécharger le navigateur de Playwright)
 const browser = await chromium.launch({ ...(BROWSER_CHANNEL ? { channel: BROWSER_CHANNEL } : {}), ...(process.env.HEADED ? { headless: false, slowMo: 150 } : {}) })
@@ -47,7 +62,6 @@ async function login() {
 }
 
 
-const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(new Date())
 await login()
 const box = await page.evaluate(() => { const c = [...document.querySelectorAll('input[type=text], input:not([type])')].filter(i => { const r = i.getBoundingClientRect(); return i.offsetParent !== null && r.y < 70 && r.x > window.innerWidth * 0.5 && r.width > 40 }).sort((a, b) => b.getBoundingClientRect().x - a.getBoundingClientRect().x)[0]; return c ? c.id || null : null })
 if (!box) { console.log('Zone de recherche de menu introuvable'); await browser.close(); process.exit(1) }
