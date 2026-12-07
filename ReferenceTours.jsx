@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useUnrecognizedRounds } from './unrecognizedRounds'
 import { supabase } from './supabase'
-import { Plus, Trash2, BookMarked } from 'lucide-react'
+import { Plus, Trash2, BookMarked, Pencil, Check, X, Search } from 'lucide-react'
 import toast from 'react-hot-toast'
 
 export default function ReferenceTours() {
@@ -11,6 +11,10 @@ export default function ReferenceTours() {
   const [newName, setNewName] = useState('')
   const [nameSupplier, setNameSupplier] = useState('')
   const [adding, setAdding] = useState(false)
+  const [q, setQ] = useState('')
+  const [onlyNoSupp, setOnlyNoSupp] = useState(false)
+  const [edit, setEdit] = useState(null) // { id, name, name_supplier, urbantz_alias }
+  const [saving, setSaving] = useState(false)
 
   useEffect(() => { fetchRefs() }, [])
 
@@ -42,6 +46,22 @@ export default function ReferenceTours() {
     }
     setAdding(false)
   }
+
+  async function saveEdit() {
+    const name = edit.name.trim()
+    if (!name) return toast.error('Le nom ne peut pas être vide.')
+    setSaving(true)
+    const patch = { name, name_supplier: edit.name_supplier.trim() || null }
+    if (edit.hasAlias) patch.urbantz_alias = edit.urbantz_alias.trim() || null
+    const { data, error } = await supabase.from('tours_references').update(patch).eq('id', edit.id).select('id')
+    if (error) toast.error(error.code === '23505' ? 'Ce nom existe déjà.' : `Erreur : ${error.message}`)
+    else if (!data?.length) toast.error('Modification refusée (droits insuffisants).')
+    else { toast.success('Tournée mise à jour.'); setEdit(null); fetchRefs() }
+    setSaving(false)
+  }
+
+  const noSupp = refs.filter(r => !(r.name_supplier || '').trim()).length
+  const shown = refs.filter(r => (!onlyNoSupp || !(r.name_supplier || '').trim()) && (!q.trim() || `${r.name} ${r.name_supplier || ''}`.toUpperCase().replace(/\s+/g, '').includes(q.toUpperCase().replace(/\s+/g, ''))))
 
   async function handleDelete(id, name) {
     if (!confirm(`Supprimer "${name}" ?`)) return
@@ -108,7 +128,14 @@ export default function ReferenceTours() {
         <div className="card" style={{ overflow: 'hidden' }}>
           <div className="card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span className="card-title">Noms officiels</span>
-            <span className="badge badge-gray">{refs.length}</span>
+            <span className="badge badge-gray">{shown.length === refs.length ? refs.length : `${shown.length} / ${refs.length}`}</span>
+          </div>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', padding: '10px 16px', borderBottom: '1px solid var(--gray-100)' }}>
+            <div style={{ position: 'relative', flex: 1, minWidth: 160 }}>
+              <Search size={14} style={{ position: 'absolute', left: 10, top: 11, color: 'var(--gray-400)' }} />
+              <input className="form-input" placeholder="Rechercher une tournée ou un fournisseur" value={q} onChange={e => setQ(e.target.value)} style={{ paddingLeft: 30, width: '100%' }} />
+            </div>
+            <button className={`btn btn-sm ${onlyNoSupp ? 'btn-primary' : 'btn-secondary'}`} onClick={() => setOnlyNoSupp(v => !v)}>Sans fournisseur ({noSupp})</button>
           </div>
 
           {loading ? (
@@ -122,29 +149,32 @@ export default function ReferenceTours() {
               <p className="empty-state-sub">Ajoutez des noms officiels de tournées ci-dessus.</p>
             </div>
           ) : (
-            refs.map(ref => (
+            shown.map(ref => edit?.id === ref.id ? (
+              <div key={ref.id} style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', padding: '10px 16px', borderBottom: '1px solid var(--gray-100)', background: 'var(--gray-50, #f9fafb)' }}>
+                <input className="form-input" value={edit.name} onChange={e => setEdit({ ...edit, name: e.target.value })} placeholder="Nom officiel" style={{ flex: 1, minWidth: 120 }} />
+                <input className="form-input" value={edit.name_supplier} onChange={e => setEdit({ ...edit, name_supplier: e.target.value })} placeholder="Fournisseur" autoFocus style={{ flex: 1, minWidth: 120 }} onKeyDown={e => e.key === 'Enter' && saveEdit()} />
+                {edit.hasAlias && <input className="form-input" value={edit.urbantz_alias} onChange={e => setEdit({ ...edit, urbantz_alias: e.target.value })} placeholder="Alias Urbantz (ex : SO04)" style={{ flex: 1, minWidth: 120 }} onKeyDown={e => e.key === 'Enter' && saveEdit()} />}
+                <button className="btn btn-primary btn-sm" onClick={saveEdit} disabled={saving} title="Enregistrer"><Check size={14} /></button>
+                <button className="btn btn-ghost btn-sm" onClick={() => setEdit(null)} title="Annuler"><X size={14} /></button>
+              </div>
+            ) : (
               <div key={ref.id} style={{
                 display: 'flex', alignItems: 'center', justifyContent: 'space-between',
                 padding: '10px 16px', borderBottom: '1px solid var(--gray-100)',
               }}>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
                   <span style={{ fontFamily: 'var(--font-display)', fontWeight: 600, fontSize: 14, color: 'var(--gray-800)' }}>
                     {ref.name}
                   </span>
-                  {ref.name_supplier && (
-                    <span style={{ fontSize: 11, color: 'var(--gray-400)' }}>
-                      Fournisseur : {ref.name_supplier}
-                    </span>
-                  )}
+                  <span style={{ fontSize: 11, color: (ref.name_supplier || '').trim() ? 'var(--gray-400)' : 'var(--orange, #f59e0b)' }}>
+                    {(ref.name_supplier || '').trim() ? `Fournisseur : ${ref.name_supplier}` : 'Sans fournisseur'}
+                    {ref.urbantz_alias ? ` · Alias Urbantz : ${ref.urbantz_alias}` : ''}
+                  </span>
                 </div>
-                <button
-                  className="btn btn-ghost btn-sm"
-                  onClick={() => handleDelete(ref.id, ref.name)}
-                  title="Supprimer"
-                  style={{ color: 'var(--red)' }}
-                >
-                  <Trash2 size={14} />
-                </button>
+                <div style={{ display: 'flex', gap: 2, flexShrink: 0 }}>
+                  <button className="btn btn-ghost btn-sm" onClick={() => setEdit({ id: ref.id, name: ref.name || '', name_supplier: ref.name_supplier || '', urbantz_alias: ref.urbantz_alias || '', hasAlias: 'urbantz_alias' in ref })} title="Modifier"><Pencil size={14} /></button>
+                  <button className="btn btn-ghost btn-sm" onClick={() => handleDelete(ref.id, ref.name)} title="Supprimer" style={{ color: 'var(--red)' }}><Trash2 size={14} /></button>
+                </div>
               </div>
             ))
           )}
