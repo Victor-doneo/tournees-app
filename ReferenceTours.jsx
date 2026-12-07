@@ -18,8 +18,8 @@ export default function ReferenceTours() {
 
   useEffect(() => { fetchRefs() }, [])
 
-  async function fetchRefs() {
-    setLoading(true)
+  async function fetchRefs(silent) {
+    if (!silent) setLoading(true)
     const { data } = await supabase
       .from('tours_references')
       .select('*')
@@ -42,7 +42,7 @@ export default function ReferenceTours() {
       toast.success(`"${name}" ajouté.`)
       setNewName('')
       setNameSupplier('')
-      fetchRefs()
+      fetchRefs(true)
     }
     setAdding(false)
   }
@@ -56,7 +56,7 @@ export default function ReferenceTours() {
     const { data, error } = await supabase.from('tours_references').update(patch).eq('id', edit.id).select('id')
     if (error) toast.error(error.code === '23505' ? 'Ce nom existe déjà.' : `Erreur : ${error.message}`)
     else if (!data?.length) toast.error('Modification refusée (droits insuffisants).')
-    else { toast.success('Tournée mise à jour.'); setEdit(null); fetchRefs() }
+    else { toast.success('Tournée mise à jour.'); setEdit(null); fetchRefs(true) }
     setSaving(false)
   }
 
@@ -67,7 +67,7 @@ export default function ReferenceTours() {
     if (!confirm(`Supprimer "${name}" ?`)) return
     const { error } = await supabase.from('tours_references').delete().eq('id', id)
     if (error) toast.error('Erreur lors de la suppression.')
-    else { toast.success(`"${name}" supprimé.`); fetchRefs() }
+    else { toast.success(`"${name}" supprimé.`); fetchRefs(true) }
   }
 
   return (
