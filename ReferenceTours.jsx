@@ -15,6 +15,8 @@ export default function ReferenceTours() {
   const [onlyNoSupp, setOnlyNoSupp] = useState(false)
   const [edit, setEdit] = useState(null) // { id, name, name_supplier, urbantz_alias }
   const [saving, setSaving] = useState(false)
+  const [pick, setPick] = useState({}) // nom Urbantz non reconnu -> id de la référence choisie
+  const [done, setDone] = useState(new Set()) // noms déjà associés (masqués sans attendre le prochain rafraîchissement)
 
   useEffect(() => { fetchRefs() }, [])
 
@@ -63,6 +65,34 @@ export default function ReferenceTours() {
   const noSupp = refs.filter(r => !(r.name_supplier || '').trim()).length
   const shown = refs.filter(r => (!onlyNoSupp || !(r.name_supplier || '').trim()) && (!q.trim() || `${r.name} ${r.name_supplier || ''}`.toUpperCase().replace(/\s+/g, '').includes(q.toUpperCase().replace(/\s+/g, ''))))
 
+  // Tournée renommée entre l'import et la MAJ Urbantz : on associe le nom Urbantz à une référence
+  async function associate(name) {
+    const ref = refs.find(r => String(r.id) === String(pick[name]))
+    if (!ref) return toast.error('Choisissez la tournée de référence.')
+    const norm = s => String(s || '').replace(/\s+/g, ' ').trim()
+    const { data: ls, error } = await supabase.from('return_labels').select('id, round_name').is('tour_code', null).not('round_name', 'is', null).gte('task_date', '2026-11-16').limit(5000)
+    if (error) return toast.error(`Erreur : ${error.message}`)
+    const ids = (ls || []).filter(l => norm(l.round_name) === name).map(l => l.id)
+    if (ids.length) {
+      const { error: ue } = await supabase.from('return_labels').update({ tour_code: ref.name }).in('id', ids)
+      if (ue) return toast.error(`Erreur : ${ue.message}`)
+    }
+    toast.success(`${ids.length} colis rattaché(s) à ${ref.name}`)
+    setDone(s => new Set(s).add(name)); fetchRefs(true)
+  }
+
+  // Supprimer l'anomalie sans toucher aux références : le colis garde le nom Urbantz comme code de tournée
+  async function ignore(name) {
+    const norm = s => String(s || '').replace(/\s+/g, ' ').trim()
+    const { data: ls, error } = await supabase.from('return_labels').select('id, round_name').is('tour_code', null).not('round_name', 'is', null).gte('task_date', '2026-11-16').limit(5000)
+    if (error) return toast.error(`Erreur : ${error.message}`)
+    const ids = (ls || []).filter(l => norm(l.round_name) === name).map(l => l.id)
+    const code = name.replace(/^TA830camion/i, '').trim() || name
+    if (ids.length) { const { error: ue } = await supabase.from('return_labels').update({ tour_code: code }).in('id', ids); if (ue) return toast.error(`Erreur : ${ue.message}`) }
+    toast.success(`Anomalie supprimée (${ids.length} colis)`)
+    setDone(s => new Set(s).add(name))
+  }
+
   async function handleDelete(id, name) {
     if (!confirm(`Supprimer "${name}" ?`)) return
     const { error } = await supabase.from('tours_references').delete().eq('id', id)
@@ -82,7 +112,17 @@ export default function ReferenceTours() {
           <div className="card" style={{ padding: 14, marginBottom: 16, borderLeft: '4px solid var(--red)' }}>
             <div style={{ fontWeight: 700, color: 'var(--red)', marginBottom: 6 }}>{unrecognized.length} tournée(s) Urbantz non reconnue(s) depuis le 16/11</div>
             <div style={{ fontSize: 13, color: 'var(--gray-600)', marginBottom: 8 }}>Ces colis à retourner n'ont pas pu être rattachés à une tournée : ajoutez la référence correspondante ci-dessous (ou vérifiez l'import du PDF du jour). Le rattachement se fait au prochain passage Urbantz.</div>
-            {unrecognized.map(u => <div key={u.name} style={{ fontSize: 13 }}><b>{u.name}</b> : {u.count} colis · {u.days.map(d => d.split('-').reverse().slice(0, 2).join('/')).join(', ')}</div>)}
+            {unrecognized.filter(u => !done.has(u.name)).map(u => (
+              <div key={u.name} style={{ fontSize: 13, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', margin: '6px 0' }}>
+                <span style={{ minWidth: 0 }}><b>{u.name}</b> : {u.count} colis · {u.days.map(d => d.split('-').reverse().slice(0, 2).join('/')).join(', ')}</span>
+                <select className="form-input" value={pick[u.name] || ''} onChange={e => setPick({ ...pick, [u.name]: e.target.value })} style={{ maxWidth: 200, padding: '4px 8px', fontSize: 13 }}>
+                  <option value="">→ tournée de référence…</option>
+                  {refs.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
+                </select>
+                <button className="btn btn-primary btn-sm" disabled={!pick[u.name]} onClick={() => associate(u.name)}>Associer</button>
+                <button className="btn btn-ghost btn-sm" onClick={() => ignore(u.name)} title="Supprimer l'anomalie sans modifier les références">Supprimer l'anomalie</button>
+              </div>
+            ))}
           </div>
         )}
 
