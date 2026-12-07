@@ -50,10 +50,16 @@ export default function Stock() {
     return () => { stop = true }
   }, [jour])
 
-  // Une livraison (LIV) dont l'emplacement est une tournée de référence est « Planifié » : elle ne se mélange pas aux autres LIV
+  // Une ligne LIV ou REP dont l'emplacement est une tournée de référence (nom ou alias, ou un mot de l'emplacement) est « Planifié »
+  const estTournee = emp => {
+    const e = String(emp || '').toUpperCase()
+    if (!e.trim()) return false
+    if (refs.has(e.replace(/\s+/g, ''))) return true
+    return e.split(/[^A-Z0-9]+/).filter(Boolean).some(w => refs.has(w))
+  }
   const qualite = r => {
     const k = (r.extra?.qualite || '').trim() || '—'
-    return k === 'LIV' && refs.has(String(r.emplacement || '').toUpperCase().replace(/\s+/g, '')) ? 'Planifié' : k
+    return (k === 'LIV' || k === 'REP') && estTournee(r.emplacement) ? 'Planifié' : k
   }
   const parQualite = useMemo(() => {
     const m = {}
