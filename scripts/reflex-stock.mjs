@@ -90,9 +90,9 @@ console.log(`Première page : ${stock.size} lignes`)
 // Flèche « charger » : image en bas à droite de l'écran
 const arrow = (await page.evaluate(() => [...document.querySelectorAll('img')].filter(e => { const r = e.getBoundingClientRect(); return e.offsetParent !== null && r.y > window.innerHeight * 0.6 && r.x > window.innerWidth * 0.4 && r.width < 80 && r.height < 60 }).map(e => { const r = e.getBoundingClientRect(); return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) } })))[0] || { x: 1234, y: 717 }
 let calme = 0
-for (let i = 1; i <= 120 && calme < 4; i++) {
-  if (i === 2 || i % 10 === 0) { await page.mouse.click(arrow.x, arrow.y); await sleep(3500) } // chargement des lignes suivantes
-  await page.mouse.move(700, 450); await page.mouse.wheel(0, 3000); await sleep(1500)
+for (let i = 1; i <= 200 && calme < 10; i++) {
+  if (i === 2 || i % 4 === 0) { await page.mouse.click(arrow.x, arrow.y); await sleep(3500) } // chargement des lignes suivantes
+  await page.mouse.move(700, 450); await page.mouse.wheel(0, 1500); await sleep(2200)
   const n = await collect()
   calme = n ? 0 : calme + 1
   if (i % 5 === 0) console.log(`  passage ${i} : ${stock.size} lignes`)
