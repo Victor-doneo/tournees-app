@@ -103,6 +103,17 @@ curl -fsSL "https://raw.githubusercontent.com/Victor-doneo/tournees-app/main/scr
 node --env-file=.env reflex-stock.mjs
 RUN7
 chmod +x "$DIR/run-stock.sh"; chown "$USER_SVC":"$USER_SVC" "$DIR/run-stock.sh"
+# REFLEX : complète chaque soir les lignes de manquants (2e réception du même groupage sans date) avec les dates transporteur du groupage (voir reflex-lignes-manquants.mjs)
+# Écriture réelle seulement si REFLEX_COMPLETE_WRITE=1 dans le .env ; sinon essai à blanc.
+cat > "$DIR/run-manquants.sh" <<'RUN8'
+#!/usr/bin/env bash
+cd /opt/superflash-reflex
+exec 9>.lock; flock -w 900 9 || { echo "$(date '+%F %T') verrou occupé (attente dépassée)"; exit 0; }
+echo "=== manquants $(date '+%F %T') ==="
+curl -fsSL "https://raw.githubusercontent.com/Victor-doneo/tournees-app/main/scripts/reflex-lignes-manquants.mjs?t=$(date +%s)" -o reflex-lignes-manquants.mjs || echo "téléchargement du script impossible : version précédente utilisée"
+node --env-file=.env reflex-lignes-manquants.mjs
+RUN8
+chmod +x "$DIR/run-manquants.sh"; chown "$USER_SVC":"$USER_SVC" "$DIR/run-manquants.sh"
 # Urbantz : lecture des retours (toutes les 20 min, 10h-20h45) et des heures (10h-15h), en doublon fiable des workflows GitHub (retardés/sautés par GitHub). Même verrou ; les scripts sont idempotents.
 for J in retours import; do
 cat > "$DIR/run-urbantz-$J.sh" <<RUN5
@@ -140,6 +151,7 @@ SHELL=/bin/bash
 12,42 10-14 * * 1-6 $USER_SVC $DIR/run-urbantz-import.sh >> /var/log/superflash-reflex.log 2>&1
 */2 10-20 * * 1-6 $USER_SVC $DIR/run-urbantz-maj.sh >> /var/log/superflash-reflex.log 2>&1
 */5 17-23 * * 1-6 $USER_SVC $DIR/run-stock.sh >> /var/log/superflash-reflex.log 2>&1
+40 20 * * * $USER_SVC $DIR/run-manquants.sh >> /var/log/superflash-reflex.log 2>&1
 CRON
 chmod 644 /etc/cron.d/superflash-reflex
 cat > /etc/logrotate.d/superflash-reflex <<LR
