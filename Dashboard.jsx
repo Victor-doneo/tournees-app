@@ -27,6 +27,7 @@ export default function Dashboard() {
   const [nextDate, setNextDate] = useState('')
   const [selDate, setSelDate] = useState('') // '' = en direct ; sinon jour de préparation choisi (lu dans l'historique)
   const [histRow, setHistRow] = useState(null)
+  const [split, setSplit] = useState(null) // { nouveaux, retournes } des colis à préparer en direct
   const [stockJ, setStockJ] = useState(null) // { jour, total } : stock REFLEX (REP+LIV+LIT+CAR+SLD+RET+KAS) du jour choisi, ou dernier relevé en direct
   const [histErr, setHistErr] = useState('')
   const [recep, setRecep] = useState({ attendus: 0, recus: 0, groupages: 0, completes: 0, ok: true }) // réception du jour (suivi des groupages)
@@ -99,6 +100,13 @@ export default function Dashboard() {
 
       const tomorrowDate = nextD
 
+      // Colis à préparer : nouveaux (première préparation) / retournés (déjà préparés un jour antérieur)
+      try {
+        const jours = [...new Set(allTours.map(t => t.delivery_date).filter(Boolean))]
+        const { data: sp, error: se } = jours.length ? await supabase.rpc('prep_split', { p_dates: jours }) : { data: null, error: null }
+        setSplit(!se && sp && sp[0] ? { nouveaux: Number(sp[0].nouveaux), retournes: Number(sp[0].retournes) } : null)
+      } catch { setSplit(null) }
+
       // tours already fetched above
 
       // Réception du jour : un groupage complété (heures de présentation et de fin de déchargement saisies) compte colis attendus − manquants
@@ -169,7 +177,8 @@ export default function Dashboard() {
             <div style={{ padding: 22, display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))' }}>
               <Indic label="Tournées à préparer" icon={<Truck size={18} color="var(--accent)" />} value={v.tours}
                 sub={v.enCours == null ? `${v.term} terminée${v.term > 1 ? 's' : ''}` : `${v.term} terminée${v.term > 1 ? 's' : ''} · ${v.enCours} en cours`} />
-              <Indic label="Colis à préparer" icon={<Package size={18} color="var(--accent)" />} value={(v.prep || 0).toLocaleString('fr-FR')} sub="d'après les PDF importés" />
+              <Indic label="Colis à préparer" icon={<Package size={18} color="var(--accent)" />} value={(v.prep || 0).toLocaleString('fr-FR')}
+                sub={(() => { const sp = hist ? (histRow && histRow.colis_nouveaux != null ? { nouveaux: histRow.colis_nouveaux, retournes: histRow.colis_retournes } : null) : split; return sp ? `dont ${Number(sp.nouveaux).toLocaleString('fr-FR')} nouveaux · ${Number(sp.retournes).toLocaleString('fr-FR')} retournés` : "d'après les PDF importés" })()} />
               <Indic label="Colis reçus" icon={<Package size={18} color="var(--accent)" />} value={v.ok ? (v.recus || 0).toLocaleString('fr-FR') : '—'}
                 sub={v.ok ? `${v.comp}/${v.grp} groupage${v.grp > 1 ? 's' : ''} complété${v.comp > 1 ? 's' : ''} (attendus − manquants)` : 'données indisponibles'} />
               <Indic label="Stock" icon={<Package size={18} color="var(--accent)" />} value={stockJ ? stockJ.total.toLocaleString('fr-FR') : '—'}

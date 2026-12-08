@@ -159,7 +159,7 @@ function HistoriqueTable({ histo, from, to, onChange }) {
   const tot = histo.reduce((a, h) => ({ tournees: a.tournees + h.tournees, prep: a.prep + h.colis_a_preparer, recus: a.recus + h.colis_recus, scan: a.scan + h.colis_controles, ano: a.ano + h.anomalies_mauvaise_tournee + h.anomalies_inconnus }), { tournees: 0, prep: 0, recus: 0, scan: 0, ano: 0 })
   function csv() {
     const esc = v => `"${String(v ?? '').replace(/"/g, '""')}"`
-    const rows = [['Date', 'Tournées', 'Colis à préparer', 'Colis reçus', 'Stock', 'Colis contrôlés', '% contrôle', 'Anomalies'], ...[...histo].reverse().map(h => [fr(h.jour), h.tournees, h.colis_a_preparer, h.colis_recus, h.stock ?? '', h.colis_controles, pc(h.colis_controles, h.colis_a_preparer), h.anomalies_mauvaise_tournee + h.anomalies_inconnus])]
+    const rows = [['Date', 'Tournées', 'Colis à préparer', 'dont nouveaux', 'dont retournés', 'Colis reçus', 'Stock', 'Colis contrôlés', '% contrôle', 'Anomalies'], ...[...histo].reverse().map(h => [fr(h.jour), h.tournees, h.colis_a_preparer, h.colis_nouveaux ?? '', h.colis_retournes ?? '', h.colis_recus, h.stock ?? '', h.colis_controles, pc(h.colis_controles, h.colis_a_preparer), h.anomalies_mauvaise_tournee + h.anomalies_inconnus])]
     const a = document.createElement('a')
     a.href = URL.createObjectURL(new Blob(['\ufeff' + rows.map(r => r.map(esc).join(';')).join('\n')], { type: 'text/csv;charset=utf-8' }))
     a.download = `historique-indicateurs-${from}-${to}.csv`; a.click()
@@ -177,10 +177,10 @@ function HistoriqueTable({ histo, from, to, onChange }) {
       {!histo.length && <div style={{ padding: 24, color: 'var(--gray-400)', fontSize: 13, textAlign: 'center' }}>Aucun instantané sur la période : saisis les colis reçus d'un jour ci-dessus.</div>}
       <div className="table-wrapper" style={{ maxHeight: 420, overflow: 'auto' }}>
         <table>
-          <thead><tr><th>Date</th><th style={{ textAlign: 'right' }}>Tournées</th><th style={{ textAlign: 'right' }}>À préparer</th><th style={{ textAlign: 'right' }}>Reçus</th><th style={{ textAlign: 'right' }}>Stock</th><th style={{ textAlign: 'right' }}>Contrôlés</th><th style={{ textAlign: 'right' }}>% contrôle</th><th style={{ textAlign: 'right' }}>Anomalies</th></tr></thead>
+          <thead><tr><th>Date</th><th style={{ textAlign: 'right' }}>Tournées</th><th style={{ textAlign: 'right' }}>À préparer</th><th style={{ textAlign: 'right' }}>dont nouveaux</th><th style={{ textAlign: 'right' }}>dont retournés</th><th style={{ textAlign: 'right' }}>Reçus</th><th style={{ textAlign: 'right' }}>Stock</th><th style={{ textAlign: 'right' }}>Contrôlés</th><th style={{ textAlign: 'right' }}>% contrôle</th><th style={{ textAlign: 'right' }}>Anomalies</th></tr></thead>
           <tbody>
             {histo.map(h => { const ano = h.anomalies_mauvaise_tournee + h.anomalies_inconnus; return (
-              <tr key={h.jour}><td>{fr(h.jour)}</td><td style={{ textAlign: 'right' }}>{n(h.tournees)}</td><td style={{ textAlign: 'right' }}>{n(h.colis_a_preparer)}</td><td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+              <tr key={h.jour}><td>{fr(h.jour)}</td><td style={{ textAlign: 'right' }}>{n(h.tournees)}</td><td style={{ textAlign: 'right' }}>{n(h.colis_a_preparer)}</td><td style={{ textAlign: 'right' }}>{h.colis_nouveaux == null ? '—' : n(h.colis_nouveaux)}</td><td style={{ textAlign: 'right' }}>{h.colis_retournes == null ? '—' : n(h.colis_retournes)}</td><td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
                 {edit && edit.jour === h.jour
                   ? <><input type="number" min="0" className="form-input" autoFocus value={edit.val} onChange={e => setEdit({ ...edit, val: e.target.value })} onKeyDown={async e => { if (e.key === 'Enter') { if (await sauver(h.jour, edit.val)) setEdit(null) } if (e.key === 'Escape') setEdit(null) }} style={{ width: 80, padding: '2px 6px', textAlign: 'right' }} />
                     <button className="btn btn-primary btn-sm" style={{ marginLeft: 4, padding: '2px 8px' }} onClick={async () => { if (await sauver(h.jour, edit.val)) setEdit(null) }}>OK</button></>
@@ -189,7 +189,7 @@ function HistoriqueTable({ histo, from, to, onChange }) {
                 <td style={{ textAlign: 'right' }}>{pc(h.colis_controles, h.colis_a_preparer)}</td>
                 <td style={{ textAlign: 'right', color: ano ? 'var(--red)' : undefined, fontWeight: ano ? 600 : undefined }}>{ano || '—'}</td></tr>) })}
           </tbody>
-          <tfoot><tr style={{ fontWeight: 700, background: 'var(--gray-50, #f9fafb)' }}><td>Total période</td><td style={{ textAlign: 'right' }}>{n(tot.tournees)}</td><td style={{ textAlign: 'right' }}>{n(tot.prep)}</td><td style={{ textAlign: 'right' }}>{n(tot.recus)}</td><td style={{ textAlign: 'right' }}>—</td><td style={{ textAlign: 'right' }}>{n(tot.scan)}</td><td style={{ textAlign: 'right' }}>{pc(tot.scan, tot.prep)}</td><td style={{ textAlign: 'right' }}>{tot.ano || '—'}</td></tr></tfoot>
+          <tfoot><tr style={{ fontWeight: 700, background: 'var(--gray-50, #f9fafb)' }}><td>Total période</td><td style={{ textAlign: 'right' }}>{n(tot.tournees)}</td><td style={{ textAlign: 'right' }}>{n(tot.prep)}</td><td style={{ textAlign: 'right' }}>{n(histo.reduce((s, h) => s + (h.colis_nouveaux || 0), 0))}</td><td style={{ textAlign: 'right' }}>{n(histo.reduce((s, h) => s + (h.colis_retournes || 0), 0))}</td><td style={{ textAlign: 'right' }}>{n(tot.recus)}</td><td style={{ textAlign: 'right' }}>—</td><td style={{ textAlign: 'right' }}>{n(tot.scan)}</td><td style={{ textAlign: 'right' }}>{pc(tot.scan, tot.prep)}</td><td style={{ textAlign: 'right' }}>{tot.ano || '—'}</td></tr></tfoot>
         </table>
       </div>
       <div style={{ padding: '12px 22px 18px' }}><button type="button" className="btn btn-secondary btn-sm" onClick={csv}>Exporter en CSV</button></div>
