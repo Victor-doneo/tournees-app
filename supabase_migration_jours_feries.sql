@@ -36,6 +36,7 @@ begin
          coalesce(sum(greatest(0, coalesce(colis_attendus, 0) - coalesce(manquants_nb, 0))) filter (where heure_presentation is not null and fin_dechargement is not null), 0) as recus
     into g from public.groupages where coalesce(date_heures, date_chargement) = j;
   if t.n = 0 and g.n = 0 then return; end if;
+  select null::bigint as nouveaux, null::bigint as retournes into s;
   if t.n > 0 then select * into s from public.prep_split(da); end if;
   insert into public.dashboard_history (jour, tournees, tournees_terminees, colis_a_preparer, colis_nouveaux, colis_retournes, colis_controles, anomalies_mauvaise_tournee, anomalies_inconnus, colis_recus, groupages, groupages_completes, updated_at)
   values (j, t.n, t.term, t.prep, s.nouveaux, s.retournes, t.scan, t.wrong, t.unk, g.recus, g.n, g.comp, now())
