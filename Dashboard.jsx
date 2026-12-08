@@ -173,7 +173,7 @@ export default function Dashboard() {
               <Indic label="Colis reçus" icon={<Package size={18} color="var(--accent)" />} value={v.ok ? (v.recus || 0).toLocaleString('fr-FR') : '—'}
                 sub={v.ok ? `${v.comp}/${v.grp} groupage${v.grp > 1 ? 's' : ''} complété${v.comp > 1 ? 's' : ''} (attendus − manquants)` : 'données indisponibles'} />
               <Indic label="Stock" icon={<Package size={18} color="var(--accent)" />} value={stockJ ? stockJ.total.toLocaleString('fr-FR') : '—'}
-                sub={stockJ ? `REP + LIV + LIT + CAR + SLD + RET + KAS · relevé du ${stockJ.jour.split('-').reverse().slice(0, 2).join('/')}` : 'aucun relevé de stock'} />
+                sub={stockJ ? `REP + LIV + LIT + CAR + SLD + RET + KAS hors planifié · relevé du ${stockJ.jour.split('-').reverse().slice(0, 2).join('/')}` : 'aucun relevé de stock'} />
               <Indic label="Colis contrôlés" icon={<Package size={18} color="var(--green)" />} value={(v.scan || 0).toLocaleString('fr-FR')} sub={`sur ${(v.prep || 0).toLocaleString('fr-FR')} à préparer`} />
               <Indic label="Avancement contrôle" icon={<CheckCircle size={18} color="var(--green)" />} value={`${pct} %`} progress={pct / 100} color="var(--green)" sub="colis contrôlés / colis à préparer" />
               <Indic label="Anomalies" icon={<AlertTriangle size={18} color="var(--orange)" />} value={(v.wrong || 0) + (v.unk || 0)} alert={(v.wrong || 0) + (v.unk || 0) > 0}
