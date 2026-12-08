@@ -146,7 +146,7 @@ function HistoriqueTable({ histo, from, to }) {
   const tot = histo.reduce((a, h) => ({ tournees: a.tournees + h.tournees, prep: a.prep + h.colis_a_preparer, recus: a.recus + h.colis_recus, scan: a.scan + h.colis_controles, ano: a.ano + h.anomalies_mauvaise_tournee + h.anomalies_inconnus }), { tournees: 0, prep: 0, recus: 0, scan: 0, ano: 0 })
   function csv() {
     const esc = v => `"${String(v ?? '').replace(/"/g, '""')}"`
-    const rows = [['Date', 'Tournées', 'Colis à préparer', 'Colis reçus', 'Colis contrôlés', '% contrôle', 'Anomalies'], ...[...histo].reverse().map(h => [fr(h.jour), h.tournees, h.colis_a_preparer, h.colis_recus, h.colis_controles, pc(h.colis_controles, h.colis_a_preparer), h.anomalies_mauvaise_tournee + h.anomalies_inconnus])]
+    const rows = [['Date', 'Tournées', 'Colis à préparer', 'Colis reçus', 'Stock', 'Colis contrôlés', '% contrôle', 'Anomalies'], ...[...histo].reverse().map(h => [fr(h.jour), h.tournees, h.colis_a_preparer, h.colis_recus, h.stock ?? '', h.colis_controles, pc(h.colis_controles, h.colis_a_preparer), h.anomalies_mauvaise_tournee + h.anomalies_inconnus])]
     const a = document.createElement('a')
     a.href = URL.createObjectURL(new Blob(['\ufeff' + rows.map(r => r.map(esc).join(';')).join('\n')], { type: 'text/csv;charset=utf-8' }))
     a.download = `historique-indicateurs-${from}-${to}.csv`; a.click()
@@ -155,14 +155,14 @@ function HistoriqueTable({ histo, from, to }) {
     <div>
       <div className="table-wrapper" style={{ maxHeight: 420, overflow: 'auto' }}>
         <table>
-          <thead><tr><th>Date</th><th style={{ textAlign: 'right' }}>Tournées</th><th style={{ textAlign: 'right' }}>À préparer</th><th style={{ textAlign: 'right' }}>Reçus</th><th style={{ textAlign: 'right' }}>Contrôlés</th><th style={{ textAlign: 'right' }}>% contrôle</th><th style={{ textAlign: 'right' }}>Anomalies</th></tr></thead>
+          <thead><tr><th>Date</th><th style={{ textAlign: 'right' }}>Tournées</th><th style={{ textAlign: 'right' }}>À préparer</th><th style={{ textAlign: 'right' }}>Reçus</th><th style={{ textAlign: 'right' }}>Stock</th><th style={{ textAlign: 'right' }}>Contrôlés</th><th style={{ textAlign: 'right' }}>% contrôle</th><th style={{ textAlign: 'right' }}>Anomalies</th></tr></thead>
           <tbody>
             {histo.map(h => { const ano = h.anomalies_mauvaise_tournee + h.anomalies_inconnus; return (
-              <tr key={h.jour}><td>{fr(h.jour)}</td><td style={{ textAlign: 'right' }}>{n(h.tournees)}</td><td style={{ textAlign: 'right' }}>{n(h.colis_a_preparer)}</td><td style={{ textAlign: 'right' }}>{n(h.colis_recus)}</td><td style={{ textAlign: 'right' }}>{n(h.colis_controles)}</td>
+              <tr key={h.jour}><td>{fr(h.jour)}</td><td style={{ textAlign: 'right' }}>{n(h.tournees)}</td><td style={{ textAlign: 'right' }}>{n(h.colis_a_preparer)}</td><td style={{ textAlign: 'right' }}>{n(h.colis_recus)}</td><td style={{ textAlign: 'right' }}>{h.stock == null ? '—' : n(h.stock)}</td><td style={{ textAlign: 'right' }}>{n(h.colis_controles)}</td>
                 <td style={{ textAlign: 'right' }}>{pc(h.colis_controles, h.colis_a_preparer)}</td>
                 <td style={{ textAlign: 'right', color: ano ? 'var(--red)' : undefined, fontWeight: ano ? 600 : undefined }}>{ano || '—'}</td></tr>) })}
           </tbody>
-          <tfoot><tr style={{ fontWeight: 700, background: 'var(--gray-50, #f9fafb)' }}><td>Total période</td><td style={{ textAlign: 'right' }}>{n(tot.tournees)}</td><td style={{ textAlign: 'right' }}>{n(tot.prep)}</td><td style={{ textAlign: 'right' }}>{n(tot.recus)}</td><td style={{ textAlign: 'right' }}>{n(tot.scan)}</td><td style={{ textAlign: 'right' }}>{pc(tot.scan, tot.prep)}</td><td style={{ textAlign: 'right' }}>{tot.ano || '—'}</td></tr></tfoot>
+          <tfoot><tr style={{ fontWeight: 700, background: 'var(--gray-50, #f9fafb)' }}><td>Total période</td><td style={{ textAlign: 'right' }}>{n(tot.tournees)}</td><td style={{ textAlign: 'right' }}>{n(tot.prep)}</td><td style={{ textAlign: 'right' }}>{n(tot.recus)}</td><td style={{ textAlign: 'right' }}>—</td><td style={{ textAlign: 'right' }}>{n(tot.scan)}</td><td style={{ textAlign: 'right' }}>{pc(tot.scan, tot.prep)}</td><td style={{ textAlign: 'right' }}>{tot.ano || '—'}</td></tr></tfoot>
         </table>
       </div>
       <div style={{ padding: '12px 22px 18px' }}><button type="button" className="btn btn-secondary btn-sm" onClick={csv}>Exporter en CSV</button></div>
@@ -187,16 +187,17 @@ function GraphEvolution({ histo }) {
   const SERIES = [
     { k: 'colis_recus', nom: 'Colis reçus', couleur: 'var(--green, #16a34a)', axe: 'g' },
     { k: 'colis_a_preparer', nom: 'Colis à préparer', couleur: 'var(--accent, #2563eb)', axe: 'g' },
+    { k: 'stock', nom: 'Stock', couleur: 'var(--violet, #7c3aed)', axe: 'g' },
     { k: 'tournees', nom: 'Tournées', couleur: 'var(--orange, #ea580c)', axe: 'd' },
   ]
   const petit = cw < 460
   const W = cw, H = petit ? 250 : 290, L = petit ? 42 : 52, R = petit ? 34 : 44, T = 16, B = 32
-  const topG = niceTop(Math.max(1, ...data.map(d => Math.max(d.colis_recus || 0, d.colis_a_preparer || 0))))
+  const topG = niceTop(Math.max(1, ...data.map(d => Math.max(d.colis_recus || 0, d.colis_a_preparer || 0, d.stock || 0))))
   const topD = niceTop(Math.max(1, ...data.map(d => d.tournees || 0)))
   const x = i => data.length === 1 ? (L + W - R) / 2 : L + ((W - L - R) * i) / (data.length - 1)
   const yv = (v, axe) => T + (H - T - B) * (1 - v / (axe === 'g' ? topG : topD))
   const every = Math.max(1, Math.ceil(data.length / (petit ? 5 : 10)))
-  const path = s => data.map((d, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${yv(d[s.k] || 0, s.axe).toFixed(1)}`).join(' ')
+  const path = s => { let started = false; return data.map((d, i) => { if (s.k === 'stock' && d.stock == null) { started = false; return '' } const c = `${started ? 'L' : 'M'}${x(i).toFixed(1)},${yv(d[s.k] || 0, s.axe).toFixed(1)}`; started = true; return c }).filter(Boolean).join(' ') }
   const idx = hover ? data.findIndex(d => d.jour === hover.jour) : -1
   const grand = data.length > 40
   return (
@@ -220,7 +221,7 @@ function GraphEvolution({ histo }) {
             {SERIES.filter(s => s.axe === 'g').map(s => <linearGradient key={s.k} id={`evo-${s.k}`} x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor={s.couleur} stopOpacity="0.18" /><stop offset="100%" stopColor={s.couleur} stopOpacity="0" /></linearGradient>)}
           </defs>
           <line x1={L} x2={W - R} y1={H - B} y2={H - B} stroke="var(--gray-200, #e5e7eb)" />
-          {data.length > 1 && SERIES.filter(s => s.axe === 'g').map(s => <path key={'a' + s.k} d={`${path(s)} L${x(data.length - 1).toFixed(1)},${(H - B).toFixed(1)} L${x(0).toFixed(1)},${(H - B).toFixed(1)} Z`} fill={`url(#evo-${s.k})`} />)}
+          {data.length > 1 && SERIES.filter(s => s.axe === 'g' && s.k !== 'stock').map(s => <path key={'a' + s.k} d={`${path(s)} L${x(data.length - 1).toFixed(1)},${(H - B).toFixed(1)} L${x(0).toFixed(1)},${(H - B).toFixed(1)} Z`} fill={`url(#evo-${s.k})`} />)}
           {idx >= 0 && <line x1={x(idx)} x2={x(idx)} y1={T} y2={H - B} stroke="var(--gray-300, #d1d5db)" strokeDasharray="3 3" />}
           {SERIES.map(s => data.length > 1 && <path key={s.k} d={path(s)} fill="none" stroke={s.couleur} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" strokeDasharray={s.axe === 'd' ? '5 4' : undefined} />)}
           {SERIES.map(s => data.map((d, i) => s.axe === 'd'
@@ -275,7 +276,11 @@ export default function DashboardStats() {
       await supabase.rpc('snapshot_dashboard').then(() => {}, () => {}) // met à jour l'instantané du jour avant lecture (ignoré si la migration n'est pas lancée)
       const { data, error } = await supabase.from('dashboard_history').select('*').gte('jour', from).lte('jour', to).order('jour', { ascending: false })
       if (error) throw error
-      setHisto(data || [])
+      // Stock REFLEX du jour (REP+LIV+LIT+CAR+SLD+RET+KAS) fusionné dans l'historique ; jours sans instantané mais avec relevé de stock ajoutés
+      const st = await supabase.rpc('stock_totaux', { p_from: from, p_to: to }).then(r => r.error ? [] : (r.data || []), () => [])
+      const par = new Map((data || []).map(h => [h.jour, { ...h, stock: null }]))
+      for (const s of st) { const h = par.get(s.jour) || { jour: s.jour, tournees: 0, tournees_terminees: 0, colis_a_preparer: 0, colis_controles: 0, anomalies_mauvaise_tournee: 0, anomalies_inconnus: 0, colis_recus: 0 }; h.stock = Number(s.stock); par.set(s.jour, h) }
+      setHisto([...par.values()].sort((a, b) => (a.jour < b.jour ? 1 : -1)))
     } catch (x) { e.historique = `${x.message} (migration supabase_migration_dashboard_history.sql lancée ?)`; setHisto([]) }
     setErr(e); setLoading(false)
   }
