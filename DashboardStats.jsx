@@ -200,7 +200,7 @@ function HistoriqueTable({ histo, from, to, onChange }) {
 const niceTop = max => { const s = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000, 10000].find(v => v * 4 >= max) || Math.ceil(max / 4); return s * 4 }
 
 // Évolution quotidienne : deux courbes de colis (axe de gauche) et le nombre de tournées (axe de droite)
-function GraphEvolution({ histo }) {
+function GraphEvolution({ histo, titre, series: SERIES, aria }) {
   const [hover, setHover] = useState(null)
   const box = useRef(null)
   const [cw, setCw] = useState(640)
@@ -211,47 +211,42 @@ function GraphEvolution({ histo }) {
   }, [])
   const data = [...histo].reverse()
   if (!data.length) return <div style={{ padding: 24, color: 'var(--gray-400)', fontSize: 13, textAlign: 'center' }}>Aucun instantané sur la période.</div>
-  const SERIES = [
-    { k: 'colis_recus', nom: 'Colis reçus', couleur: 'var(--green, #16a34a)', axe: 'g' },
-    { k: 'colis_a_preparer', nom: 'Colis à préparer', couleur: 'var(--accent, #2563eb)', axe: 'g' },
-    { k: 'stock', nom: 'Stock', couleur: 'var(--violet, #7c3aed)', axe: 'g' },
-    { k: 'tournees', nom: 'Tournées', couleur: 'var(--orange, #ea580c)', axe: 'd' },
-  ]
   const petit = cw < 460
-  const W = cw, H = petit ? 250 : 290, L = petit ? 42 : 52, R = petit ? 34 : 44, T = 16, B = 32
-  const topG = niceTop(Math.max(1, ...data.map(d => Math.max(d.colis_recus || 0, d.colis_a_preparer || 0, d.stock || 0))))
-  const topD = niceTop(Math.max(1, ...data.map(d => d.tournees || 0)))
+  const droite = SERIES.some(s => s.axe === 'd')
+  const W = cw, H = petit ? 250 : 290, L = petit ? 42 : 52, R = droite ? (petit ? 34 : 44) : 14, T = 16, B = 32
+  const topG = niceTop(Math.max(1, ...data.map(d => Math.max(0, ...SERIES.filter(s => s.axe === 'g').map(s => d[s.k] || 0)))))
+  const topD = niceTop(Math.max(1, ...data.map(d => Math.max(0, ...SERIES.filter(s => s.axe === 'd').map(s => d[s.k] || 0)))))
   const x = i => data.length === 1 ? (L + W - R) / 2 : L + ((W - L - R) * i) / (data.length - 1)
   const yv = (v, axe) => T + (H - T - B) * (1 - v / (axe === 'g' ? topG : topD))
   const every = Math.max(1, Math.ceil(data.length / (petit ? 5 : 10)))
-  const path = s => { let started = false; return data.map((d, i) => { if (s.k === 'stock' && d.stock == null) { started = false; return '' } const c = `${started ? 'L' : 'M'}${x(i).toFixed(1)},${yv(d[s.k] || 0, s.axe).toFixed(1)}`; started = true; return c }).filter(Boolean).join(' ') }
+  const path = s => { let started = false; return data.map((d, i) => { if (d[s.k] == null) { started = false; return '' } const c = `${started ? 'L' : 'M'}${x(i).toFixed(1)},${yv(d[s.k] || 0, s.axe).toFixed(1)}`; started = true; return c }).filter(Boolean).join(' ') }
   const idx = hover ? data.findIndex(d => d.jour === hover.jour) : -1
   const grand = data.length > 40
   return (
     <div style={{ padding: 22, minWidth: 0 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', flexWrap: 'wrap', gap: 8, marginBottom: 4 }}>
-        <span style={{ fontFamily: 'var(--font-display)', fontWeight: 600, fontSize: 14, color: 'var(--gray-800)' }}>Colis et tournées par jour</span>
+        <span style={{ fontFamily: 'var(--font-display)', fontWeight: 600, fontSize: 14, color: 'var(--gray-800)' }}>{titre}</span>
         <span style={{ display: 'inline-flex', gap: 14, flexWrap: 'wrap', fontSize: 12, color: 'var(--gray-500)' }}>
           {SERIES.map(s => <span key={s.k} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><span style={{ width: 10, height: 10, borderRadius: s.axe === 'd' ? 2 : 999, background: s.couleur, display: 'inline-block' }} />{s.nom}{s.axe === 'd' ? ' (axe de droite)' : ''}</span>)}
         </span>
       </div>
       <div ref={box} style={{ position: 'relative' }}>
-        <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', height: 'auto', display: 'block', fontFamily: 'var(--font-body)' }} role="img" aria-label="Évolution quotidienne : colis reçus, colis à préparer et nombre de tournées" onMouseLeave={() => setHover(null)}>
+        <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', height: 'auto', display: 'block', fontFamily: 'var(--font-body)' }} role="img" aria-label={aria || titre} onMouseLeave={() => setHover(null)}>
           {[0, 1, 2, 3, 4].map(k => (
             <g key={k}>
               <line x1={L} x2={W - R} y1={yv(topG * k / 4, 'g')} y2={yv(topG * k / 4, 'g')} stroke="var(--gray-100, #f0f0f0)" />
               <text x={L - 8} y={yv(topG * k / 4, 'g') + 4} textAnchor="end" fontSize="11" fill="var(--gray-400, #9ca3af)">{(topG * k / 4).toLocaleString('fr-FR')}</text>
-              <text x={W - R + 8} y={yv(topD * k / 4, 'd') + 4} textAnchor="start" fontSize="11" fill="var(--orange, #ea580c)">{topD * k / 4}</text>
+              {droite && <text x={W - R + 8} y={yv(topD * k / 4, 'd') + 4} textAnchor="start" fontSize="11" fill="var(--orange, #ea580c)">{topD * k / 4}</text>}
             </g>
           ))}
           <defs>
-            {SERIES.filter(s => s.axe === 'g').map(s => <linearGradient key={s.k} id={`evo-${s.k}`} x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor={s.couleur} stopOpacity="0.18" /><stop offset="100%" stopColor={s.couleur} stopOpacity="0" /></linearGradient>)}
+            {SERIES.filter(s => s.axe === 'g').map(s => <linearGradient key={s.k} id={`evo-${titre.length}-${s.k}`} x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor={s.couleur} stopOpacity="0.18" /><stop offset="100%" stopColor={s.couleur} stopOpacity="0" /></linearGradient>)}
           </defs>
           <line x1={L} x2={W - R} y1={H - B} y2={H - B} stroke="var(--gray-200, #e5e7eb)" />
-          {data.length > 1 && SERIES.filter(s => s.axe === 'g' && s.k !== 'stock').map(s => <path key={'a' + s.k} d={`${path(s)} L${x(data.length - 1).toFixed(1)},${(H - B).toFixed(1)} L${x(0).toFixed(1)},${(H - B).toFixed(1)} Z`} fill={`url(#evo-${s.k})`} />)}
+          {data.length > 1 && SERIES.filter(s => s.axe === 'g' && s.aire !== false).map(s => <path key={'a' + s.k} d={`${path(s)} L${x(data.length - 1).toFixed(1)},${(H - B).toFixed(1)} L${x(0).toFixed(1)},${(H - B).toFixed(1)} Z`} fill={`url(#evo-${titre.length}-${s.k})`} />)}
           {idx >= 0 && <line x1={x(idx)} x2={x(idx)} y1={T} y2={H - B} stroke="var(--gray-300, #d1d5db)" strokeDasharray="3 3" />}
           {SERIES.map(s => data.length > 1 && <path key={s.k} d={path(s)} fill="none" stroke={s.couleur} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" strokeDasharray={s.axe === 'd' ? '5 4' : undefined} />)}
-          {SERIES.map(s => data.map((d, i) => s.k === 'stock' && d.stock == null ? null : s.axe === 'd'
+          {SERIES.map(s => data.map((d, i) => d[s.k] == null ? null : s.axe === 'd'
             ? <rect key={s.k + d.jour} x={x(i) - (idx === i ? 4.5 : grand ? 2 : 3.5)} y={yv(d[s.k] || 0, s.axe) - (idx === i ? 4.5 : grand ? 2 : 3.5)} width={idx === i ? 9 : grand ? 4 : 7} height={idx === i ? 9 : grand ? 4 : 7} rx="1.5" fill="var(--white, #fff)" stroke={s.couleur} strokeWidth="2" />
             : <circle key={s.k + d.jour} cx={x(i)} cy={yv(d[s.k] || 0, s.axe)} r={idx === i ? 5.5 : grand ? 2.2 : 3.8} fill="var(--white, #fff)" stroke={s.couleur} strokeWidth="2" />))}
           {data.map((d, i) => (
@@ -264,7 +259,7 @@ function GraphEvolution({ histo }) {
         {hover && idx >= 0 && (
           <div style={{ position: 'absolute', left: `${(x(idx) / W) * 100}%`, top: `${(Math.min(...SERIES.map(s => yv(hover[s.k] || 0, s.axe))) / H) * 100}%`, transform: `translate(${idx > data.length * 0.6 ? 'calc(-100% - 12px)' : '12px'}, -10%)`, background: 'var(--gray-800, #1f2937)', color: '#fff', borderRadius: 8, padding: '8px 10px', fontSize: 12, lineHeight: 1.5, pointerEvents: 'none', whiteSpace: 'nowrap', boxShadow: '0 4px 12px rgba(0,0,0,.18)', zIndex: 2 }}>
             <div style={{ fontWeight: 600 }}>{fr(hover.jour)}</div>
-            {SERIES.map(s => <div key={s.k}><span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: s.axe === 'd' ? 2 : 999, background: s.couleur, marginRight: 6 }} />{s.nom} : <b>{s.k === 'stock' && hover.stock == null ? '—' : Number(hover[s.k] || 0).toLocaleString('fr-FR')}</b></div>)}
+            {SERIES.map(s => <div key={s.k}><span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: s.axe === 'd' ? 2 : 999, background: s.couleur, marginRight: 6 }} />{s.nom} : <b>{hover[s.k] == null ? '—' : Number(hover[s.k]).toLocaleString('fr-FR')}</b></div>)}
           </div>
         )}
       </div>
@@ -369,8 +364,18 @@ export default function DashboardStats() {
       </div>
       {Object.entries(err).map(([k, m]) => <div key={k} className="card" style={{ padding: 10, marginBottom: 12, fontSize: 13, color: 'var(--red, #b91c1c)' }}>Erreur ({k}) : {m}</div>)}
 
-      <Carte titre="Évolution quotidienne" sous="Colis reçus et colis à préparer (axe de gauche) · nombre de tournées (axe de droite)" icone={<History size={18} />}>
-        <GraphEvolution histo={histo} />
+      <Carte titre="Préparations" sous="Par jour de préparation : colis à préparer (axe de gauche) · nombre de tournées (axe de droite)" icone={<History size={18} />}>
+        <GraphEvolution histo={histo} titre="Colis à préparer et tournées" series={[
+          { k: 'colis_a_preparer', nom: 'Colis à préparer', couleur: 'var(--accent, #2563eb)', axe: 'g' },
+          { k: 'tournees', nom: 'Tournées', couleur: 'var(--orange, #ea580c)', axe: 'd' },
+        ]} />
+      </Carte>
+      <Carte titre="Flux" sous="Flux entrant (colis reçus), flux sortant (nouvelles préparations, hors colis retournés) et stock REFLEX" icone={<History size={18} />}>
+        <GraphEvolution histo={histo} titre="Flux entrant, flux sortant et stock" series={[
+          { k: 'colis_recus', nom: 'Flux entrant · colis reçus', couleur: 'var(--green, #16a34a)', axe: 'g' },
+          { k: 'colis_nouveaux', nom: 'Flux sortant · nouvelles préparations', couleur: 'var(--accent, #2563eb)', axe: 'g' },
+          { k: 'stock', nom: 'Stock', couleur: 'var(--violet, #7c3aed)', axe: 'g', aire: false },
+        ]} />
       </Carte>
 
       <Carte titre="Déchargement" sous="Fin de déchargement − présentation du camion" icone={<PackageCheck size={18} />}>
