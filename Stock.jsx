@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { supabase } from './supabase'
-import { Boxes, Search, Download } from 'lucide-react'
+import { Boxes, Search, Download, ClipboardCheck } from 'lucide-react'
+import StockInventaire from './StockInventaire'
 
 const parisDay = d => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(d)
 const fr = d => d ? new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) : ''
@@ -14,6 +15,7 @@ export default function Stock() {
   const [qual, setQual] = useState('') // filtre qualité (LIV, REP, CAR…)
   const [err, setErr] = useState('')
   const [loading, setLoading] = useState(true)
+  const [inventaire, setInventaire] = useState(() => { try { return !!localStorage.getItem('inventaire-blanc-en-cours') } catch { return false } })
 
   useEffect(() => {
     (async () => {
@@ -86,6 +88,7 @@ export default function Stock() {
         <p className="page-subtitle">Relevé du stock REFLEX, récupéré chaque soir après l'envoi du mail de fin de journée</p>
       </div>
       <div className="page-body">
+        {inventaire && <StockInventaire rows={rows} jour={jour} onClose={() => setInventaire(false)} />}
         {err && <div className="card" style={{ padding: 14, color: 'var(--red)', marginBottom: 16 }}>{err}</div>}
         <div className="card" style={{ overflow: 'hidden' }}>
           <div className="card-header" style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', justifyContent: 'space-between' }}>
@@ -97,6 +100,7 @@ export default function Stock() {
               <select className="form-input" value={jour} onChange={e => setJour(e.target.value)} style={{ padding: '6px 10px' }}>
                 {jours.map(j => <option key={j.jour} value={j.jour}>{j.jour.split('-').reverse().join('/')}</option>)}
               </select>
+              <button className="btn btn-sm" style={{ background: '#fff', border: '1px solid var(--gray-300, #d1d5db)' }} onClick={() => setInventaire(true)} disabled={!rows.length}><ClipboardCheck size={14} /> Inventaire</button>
               <button className="btn btn-secondary btn-sm" onClick={exportCsv} disabled={!shown.length}><Download size={14} /> CSV</button>
             </div>
           </div>

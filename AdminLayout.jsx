@@ -14,7 +14,6 @@ const navSections = [
     items: [
       { to: '/admin', label: 'Dashboard - Logistique', icon: <LayoutDashboard size={16} />, end: true },
       { to: '/admin/dashboard-transport', label: 'Dashboard - Transport', icon: <Truck size={16} /> },
-      { to: '/admin/stock', label: 'Stock', icon: <Boxes size={16} /> },
       { to: '/admin/notifications', label: 'Notifications', icon: <Bell size={16} /> },
     ],
   },
@@ -39,6 +38,7 @@ const navSections = [
   {
     label: 'Contrôle',
     items: [
+      { to: '/admin/stock', label: 'Stock', icon: <Boxes size={16} /> },
       { to: '/admin/checklist', label: 'Checklist', icon: <ListChecks size={16} /> },
       { to: '/admin/tours', label: 'Tournées', icon: <Truck size={16} /> },
       { to: '/admin/suivi-tournees', label: 'Suivi des tournées', icon: <Activity size={16} /> },
