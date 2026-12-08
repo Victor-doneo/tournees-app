@@ -15,7 +15,7 @@ begin
     into t from public.tour_scan_summary where delivery_date = d;
   select count(*) as n, count(*) filter (where heure_presentation is not null and fin_dechargement is not null) as comp,
          coalesce(sum(greatest(0, coalesce(colis_attendus, 0) - coalesce(manquants_nb, 0))) filter (where heure_presentation is not null and fin_dechargement is not null), 0) as recus
-    into g from public.groupages where date_chargement = j or date_heures = j;
+    into g from public.groupages where coalesce(date_heures, date_chargement) = j;  -- un groupage compte un seul jour : celui de ses heures (à défaut, son chargement)
   if t.n = 0 and g.n = 0 then return; end if;
   insert into public.dashboard_history (jour, tournees, tournees_terminees, colis_a_preparer, colis_controles, anomalies_mauvaise_tournee, anomalies_inconnus, colis_recus, groupages, groupages_completes, updated_at)
   values (j, t.n, t.term, t.prep, t.scan, t.wrong, t.unk, g.recus, g.n, g.comp, now())

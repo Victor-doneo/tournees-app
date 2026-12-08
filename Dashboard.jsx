@@ -104,9 +104,9 @@ export default function Dashboard() {
       // Réception du jour : un groupage complété (heures de présentation et de fin de déchargement saisies) compte colis attendus − manquants
       try {
         const jour = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(new Date())
-        const { data: gs, error: ge } = await supabase.from('groupages').select('id, colis_attendus, manquants_nb, heure_presentation, fin_dechargement').or(`date_chargement.eq.${jour},date_heures.eq.${jour}`)
+        const { data: gs, error: ge } = await supabase.from('groupages').select('id, colis_attendus, manquants_nb, heure_presentation, fin_dechargement, date_chargement, date_heures').or(`date_chargement.eq.${jour},date_heures.eq.${jour}`)
         if (ge) throw ge
-        const liste = gs || []
+        const liste = (gs || []).filter(g => (g.date_heures || g.date_chargement) === jour) // un groupage ne compte qu'un jour : celui de ses heures, à défaut son chargement
         const completes = liste.filter(g => g.heure_presentation && g.fin_dechargement)
         setRecep({
           ok: true, groupages: liste.length, completes: completes.length,
