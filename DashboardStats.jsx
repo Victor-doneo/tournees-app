@@ -140,9 +140,22 @@ function GraphJours({ titre, serie, moyenne, unite = 'par groupage', gid }) {
 }
 
 const pc = (a, b) => b > 0 ? `${Math.round((a / b) * 100)} %` : '—'
-function HistoriqueTable({ histo, from, to }) {
+function HistoriqueTable({ histo, from, to, onChange }) {
+  const [edit, setEdit] = useState(null) // { jour, val }
+  const [ajout, setAjout] = useState({ jour: '', val: '' })
+  const [msg, setMsg] = useState('')
+  async function sauver(jour, val) {
+    const nb = Number(String(val).replace(/\s/g, '').replace(',', '.'))
+    if (!jour || !Number.isFinite(nb) || nb < 0) { setMsg('Date et nombre de colis valides requis.'); return false }
+    const { data: ex } = await supabase.from('dashboard_history').select('jour').eq('jour', jour).maybeSingle()
+    const existe = !!ex // ne jamais écraser un instantané existant : on ne modifie que les colis reçus
+    let error
+    if (existe) ({ error } = await supabase.from('dashboard_history').update({ colis_recus: Math.round(nb), recus_manuel: true, updated_at: new Date().toISOString() }).eq('jour', jour))
+    else ({ error } = await supabase.from('dashboard_history').insert({ jour, tournees: 0, tournees_terminees: 0, colis_a_preparer: 0, colis_controles: 0, anomalies_mauvaise_tournee: 0, anomalies_inconnus: 0, colis_recus: Math.round(nb), groupages: 0, groupages_completes: 0, recus_manuel: true, updated_at: new Date().toISOString() }))
+    if (error) { setMsg(`${error.message} (migration supabase_migration_recus_manuel.sql lancée ?)`); return false }
+    setMsg(''); onChange && onChange(); return true
+  }
   const n = x => Number(x || 0).toLocaleString('fr-FR')
-  if (!histo.length) return <div style={{ padding: 24, color: 'var(--gray-400)', fontSize: 13, textAlign: 'center' }}>Aucun instantané sur la période.</div>
   const tot = histo.reduce((a, h) => ({ tournees: a.tournees + h.tournees, prep: a.prep + h.colis_a_preparer, recus: a.recus + h.colis_recus, scan: a.scan + h.colis_controles, ano: a.ano + h.anomalies_mauvaise_tournee + h.anomalies_inconnus }), { tournees: 0, prep: 0, recus: 0, scan: 0, ano: 0 })
   function csv() {
     const esc = v => `"${String(v ?? '').replace(/"/g, '""')}"`
@@ -153,12 +166,26 @@ function HistoriqueTable({ histo, from, to }) {
   }
   return (
     <div>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', padding: '10px 22px', borderBottom: '1px solid var(--gray-100)', fontSize: 13 }}>
+        <span style={{ color: 'var(--gray-500)' }}>Saisir les colis reçus d'un jour :</span>
+        <input type="date" className="form-input" value={ajout.jour} onChange={e => setAjout({ ...ajout, jour: e.target.value })} style={{ width: 'auto', padding: '4px 8px' }} />
+        <input type="number" min="0" className="form-input" placeholder="Colis reçus" value={ajout.val} onChange={e => setAjout({ ...ajout, val: e.target.value })} style={{ width: 120, padding: '4px 8px' }} />
+        <button className="btn btn-secondary btn-sm" onClick={async () => { if (await sauver(ajout.jour, ajout.val)) setAjout({ jour: '', val: '' }) }}>Enregistrer</button>
+        <span style={{ fontSize: 12, color: 'var(--gray-400)' }}>ou clique sur un nombre de la colonne « Reçus » pour le corriger</span>
+        {msg && <span style={{ color: 'var(--red, #b91c1c)', width: '100%' }}>{msg}</span>}
+      </div>
+      {!histo.length && <div style={{ padding: 24, color: 'var(--gray-400)', fontSize: 13, textAlign: 'center' }}>Aucun instantané sur la période : saisis les colis reçus d'un jour ci-dessus.</div>}
       <div className="table-wrapper" style={{ maxHeight: 420, overflow: 'auto' }}>
         <table>
           <thead><tr><th>Date</th><th style={{ textAlign: 'right' }}>Tournées</th><th style={{ textAlign: 'right' }}>À préparer</th><th style={{ textAlign: 'right' }}>Reçus</th><th style={{ textAlign: 'right' }}>Stock</th><th style={{ textAlign: 'right' }}>Contrôlés</th><th style={{ textAlign: 'right' }}>% contrôle</th><th style={{ textAlign: 'right' }}>Anomalies</th></tr></thead>
           <tbody>
             {histo.map(h => { const ano = h.anomalies_mauvaise_tournee + h.anomalies_inconnus; return (
-              <tr key={h.jour}><td>{fr(h.jour)}</td><td style={{ textAlign: 'right' }}>{n(h.tournees)}</td><td style={{ textAlign: 'right' }}>{n(h.colis_a_preparer)}</td><td style={{ textAlign: 'right' }}>{n(h.colis_recus)}</td><td style={{ textAlign: 'right' }}>{h.stock == null ? '—' : n(h.stock)}</td><td style={{ textAlign: 'right' }}>{n(h.colis_controles)}</td>
+              <tr key={h.jour}><td>{fr(h.jour)}</td><td style={{ textAlign: 'right' }}>{n(h.tournees)}</td><td style={{ textAlign: 'right' }}>{n(h.colis_a_preparer)}</td><td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                {edit && edit.jour === h.jour
+                  ? <><input type="number" min="0" className="form-input" autoFocus value={edit.val} onChange={e => setEdit({ ...edit, val: e.target.value })} onKeyDown={async e => { if (e.key === 'Enter') { if (await sauver(h.jour, edit.val)) setEdit(null) } if (e.key === 'Escape') setEdit(null) }} style={{ width: 80, padding: '2px 6px', textAlign: 'right' }} />
+                    <button className="btn btn-primary btn-sm" style={{ marginLeft: 4, padding: '2px 8px' }} onClick={async () => { if (await sauver(h.jour, edit.val)) setEdit(null) }}>OK</button></>
+                  : <button type="button" onClick={() => setEdit({ jour: h.jour, val: h.colis_recus ?? 0 })} title={h.recus_manuel ? 'Saisi à la main — cliquer pour modifier' : 'Cliquer pour saisir à la main'} style={{ background: 'none', border: 'none', cursor: 'pointer', font: 'inherit', color: 'inherit', padding: 0, textDecoration: 'underline dotted', textUnderlineOffset: 3 }}>{n(h.colis_recus)}{h.recus_manuel ? ' ✎' : ''}</button>}
+              </td><td style={{ textAlign: 'right' }}>{h.stock == null ? '—' : n(h.stock)}</td><td style={{ textAlign: 'right' }}>{n(h.colis_controles)}</td>
                 <td style={{ textAlign: 'right' }}>{pc(h.colis_controles, h.colis_a_preparer)}</td>
                 <td style={{ textAlign: 'right', color: ano ? 'var(--red)' : undefined, fontWeight: ano ? 600 : undefined }}>{ano || '—'}</td></tr>) })}
           </tbody>
@@ -224,7 +251,7 @@ function GraphEvolution({ histo }) {
           {data.length > 1 && SERIES.filter(s => s.axe === 'g' && s.k !== 'stock').map(s => <path key={'a' + s.k} d={`${path(s)} L${x(data.length - 1).toFixed(1)},${(H - B).toFixed(1)} L${x(0).toFixed(1)},${(H - B).toFixed(1)} Z`} fill={`url(#evo-${s.k})`} />)}
           {idx >= 0 && <line x1={x(idx)} x2={x(idx)} y1={T} y2={H - B} stroke="var(--gray-300, #d1d5db)" strokeDasharray="3 3" />}
           {SERIES.map(s => data.length > 1 && <path key={s.k} d={path(s)} fill="none" stroke={s.couleur} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" strokeDasharray={s.axe === 'd' ? '5 4' : undefined} />)}
-          {SERIES.map(s => data.map((d, i) => s.axe === 'd'
+          {SERIES.map(s => data.map((d, i) => s.k === 'stock' && d.stock == null ? null : s.axe === 'd'
             ? <rect key={s.k + d.jour} x={x(i) - (idx === i ? 4.5 : grand ? 2 : 3.5)} y={yv(d[s.k] || 0, s.axe) - (idx === i ? 4.5 : grand ? 2 : 3.5)} width={idx === i ? 9 : grand ? 4 : 7} height={idx === i ? 9 : grand ? 4 : 7} rx="1.5" fill="var(--white, #fff)" stroke={s.couleur} strokeWidth="2" />
             : <circle key={s.k + d.jour} cx={x(i)} cy={yv(d[s.k] || 0, s.axe)} r={idx === i ? 5.5 : grand ? 2.2 : 3.8} fill="var(--white, #fff)" stroke={s.couleur} strokeWidth="2" />))}
           {data.map((d, i) => (
@@ -237,7 +264,7 @@ function GraphEvolution({ histo }) {
         {hover && idx >= 0 && (
           <div style={{ position: 'absolute', left: `${(x(idx) / W) * 100}%`, top: `${(Math.min(...SERIES.map(s => yv(hover[s.k] || 0, s.axe))) / H) * 100}%`, transform: `translate(${idx > data.length * 0.6 ? 'calc(-100% - 12px)' : '12px'}, -10%)`, background: 'var(--gray-800, #1f2937)', color: '#fff', borderRadius: 8, padding: '8px 10px', fontSize: 12, lineHeight: 1.5, pointerEvents: 'none', whiteSpace: 'nowrap', boxShadow: '0 4px 12px rgba(0,0,0,.18)', zIndex: 2 }}>
             <div style={{ fontWeight: 600 }}>{fr(hover.jour)}</div>
-            {SERIES.map(s => <div key={s.k}><span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: s.axe === 'd' ? 2 : 999, background: s.couleur, marginRight: 6 }} />{s.nom} : <b>{Number(hover[s.k] || 0).toLocaleString('fr-FR')}</b></div>)}
+            {SERIES.map(s => <div key={s.k}><span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: s.axe === 'd' ? 2 : 999, background: s.couleur, marginRight: 6 }} />{s.nom} : <b>{s.k === 'stock' && hover.stock == null ? '—' : Number(hover[s.k] || 0).toLocaleString('fr-FR')}</b></div>)}
           </div>
         )}
       </div>
@@ -376,7 +403,7 @@ export default function DashboardStats() {
       </Carte>
 
       <Carte titre="Historique des indicateurs" sous="Un instantané par jour, conservé même quand les tournées sont archivées" icone={<History size={18} />}>
-        <HistoriqueTable histo={histo} from={from} to={to} />
+        <HistoriqueTable histo={histo} from={from} to={to} onChange={load} />
       </Carte>
 
       <p style={{ fontSize: 12, color: 'var(--gray-400)', margin: '0 0 20px', lineHeight: 1.5 }}>

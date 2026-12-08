@@ -153,6 +153,12 @@ export default function Groupages() {
     const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Manquants')
     XLSX.writeFile(wb, `manquants_${from}_${to}.xlsx`)
   }
+  // Déclaration faite en dehors de Superflash (ex. Kizeo rempli à la main) : confirmation manuelle, la ligne passe en « fait »
+  async function confirmerManuel(r, part) {
+    if (r.decl_reflex_statut === 'en_cours' || r.decl_kizeo_statut === 'en_cours') { setError('Une déclaration est en cours de traitement : réessaie dans quelques minutes'); return }
+    if (!window.confirm(`Confirmer que la déclaration ${part === 'reflex' ? 'REFLEX' : 'Kizeo'} du groupage ${r.groupage || ''} a bien été faite (hors Superflash) ?`)) return
+    await patch(r.id, part === 'reflex' ? { decl_reflex_statut: 'fait', decl_reflex_detail: 'Confirmé manuellement', decl_reflex_at: new Date().toISOString() } : { decl_kizeo_statut: 'fait', decl_kizeo_detail: 'Confirmé manuellement' })
+  }
   async function reessayer(r, part) {
     await patch(r.id, part === 'reflex' ? { decl_reflex_statut: 'demande', decl_reflex_detail: null } : { decl_kizeo_statut: 'demande', decl_kizeo_detail: null })
   }
@@ -226,8 +232,8 @@ export default function Groupages() {
                     </td>
                     <td>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 150 }}>
-                        <div style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 12 }}>REFLEX <Pill s={r.decl_reflex_statut} detail={r.decl_reflex_detail} />{r.decl_reflex_at && r.decl_reflex_statut !== 'a_faire' && r.decl_reflex_statut !== 'demande' ? <span style={{ fontSize: 11, color: 'var(--gray-500, #6b7280)' }}>{new Date(r.decl_reflex_at).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Paris' })}</span> : null}{r.decl_reflex_statut === 'erreur' && <button type="button" className="btn btn-secondary" style={{ fontSize: 11, padding: '1px 6px' }} onClick={() => reessayer(r, 'reflex')}>Réessayer</button>}</div>
-                        <div style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 12 }}>Kizeo <Pill s={r.decl_kizeo_statut} detail={r.decl_kizeo_detail} />{r.decl_kizeo_statut === 'erreur' && <button type="button" className="btn btn-secondary" style={{ fontSize: 11, padding: '1px 6px' }} onClick={() => reessayer(r, 'kizeo')}>Réessayer</button>}</div>
+                        <div style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 12 }}>REFLEX <Pill s={r.decl_reflex_statut} detail={r.decl_reflex_detail} />{r.decl_reflex_at && r.decl_reflex_statut !== 'a_faire' && r.decl_reflex_statut !== 'demande' ? <span style={{ fontSize: 11, color: 'var(--gray-500, #6b7280)' }}>{new Date(r.decl_reflex_at).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Paris' })}</span> : null}{r.decl_reflex_statut === 'erreur' && <button type="button" className="btn btn-secondary" style={{ fontSize: 11, padding: '1px 6px' }} onClick={() => reessayer(r, 'reflex')}>Réessayer</button>}{r.decl_reflex_statut !== 'fait' && <button type="button" className="btn btn-ghost" style={{ fontSize: 11, padding: '1px 6px' }} onClick={() => confirmerManuel(r, 'reflex')} title="Marquer la déclaration REFLEX comme faite (hors Superflash)">✓ Fait</button>}</div>
+                        <div style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 12 }}>Kizeo <Pill s={r.decl_kizeo_statut} detail={r.decl_kizeo_detail} />{r.decl_kizeo_statut === 'erreur' && <button type="button" className="btn btn-secondary" style={{ fontSize: 11, padding: '1px 6px' }} onClick={() => reessayer(r, 'kizeo')}>Réessayer</button>}{r.decl_kizeo_statut !== 'fait' && <button type="button" className="btn btn-ghost" style={{ fontSize: 11, padding: '1px 6px' }} onClick={() => confirmerManuel(r, 'kizeo')} title="Marquer le Kizeo comme fait (hors Superflash)">✓ Fait</button>}</div>
                         {r.decl_reflex_statut === 'a_faire' && r.decl_kizeo_statut === 'a_faire'
                           ? <button type="button" className="btn btn-primary" style={{ fontSize: 12, padding: '4px 10px' }} onClick={() => declarer(r)} title={manque(r).length ? `À renseigner : ${manque(r).join(', ')}` : 'Déclarer dans REFLEX puis Kizeo'}><Send size={13} /> Déclarer</button>
                           : <button type="button" className="btn btn-secondary" style={{ fontSize: 11, padding: '2px 8px', alignSelf: 'flex-start' }} onClick={() => annulerDeclaration(r)} title="Remet la déclaration de cette ligne à zéro dans Superflash"><RotateCcw size={12} /> Annuler la déclaration</button>}
