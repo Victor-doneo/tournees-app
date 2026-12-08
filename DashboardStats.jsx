@@ -300,8 +300,10 @@ export default function DashboardStats() {
       if (error) throw error
       // Stock REFLEX du jour (REP+LIV+LIT+CAR+SLD+RET+KAS) fusionné dans l'historique ; jours sans instantané mais avec relevé de stock ajoutés
       const st = await supabase.rpc('stock_totaux', { p_from: from, p_to: to }).then(r => r.error ? [] : (r.data || []), () => [])
+      const rt = await supabase.rpc('retour_totaux', { p_from: from, p_to: to }).then(r => r.error ? [] : (r.data || []), () => [])
       const par = new Map((data || []).map(h => [h.jour, { ...h, stock: null }]))
       for (const s of st) { const h = par.get(s.jour) || { jour: s.jour, tournees: 0, tournees_terminees: 0, colis_a_preparer: 0, colis_controles: 0, anomalies_mauvaise_tournee: 0, anomalies_inconnus: 0, colis_recus: 0 }; h.stock = Number(s.stock); par.set(s.jour, h) }
+      for (const r of rt) { const h = par.get(r.jour) || { jour: r.jour, tournees: 0, tournees_terminees: 0, colis_a_preparer: 0, colis_controles: 0, anomalies_mauvaise_tournee: 0, anomalies_inconnus: 0, colis_recus: 0, stock: null }; h.rtc1 = Number(r.rtc1); h.rtx1 = Number(r.rtx1); par.set(r.jour, h) }
       setHisto([...par.values()].sort((a, b) => (a.jour < b.jour ? 1 : -1)))
     } catch (x) { e.historique = `${x.message} (migration supabase_migration_dashboard_history.sql lancée ?)`; setHisto([]) }
     setErr(e); setLoading(false)
@@ -375,6 +377,13 @@ export default function DashboardStats() {
           { k: 'colis_recus', nom: 'Flux entrant · colis reçus', couleur: 'var(--green, #16a34a)', axe: 'g' },
           { k: 'colis_nouveaux', nom: 'Flux sortant · nouvelles préparations', couleur: 'var(--accent, #2563eb)', axe: 'g' },
           { k: 'stock', nom: 'Stock', couleur: 'var(--violet, #7c3aed)', axe: 'g', aire: false },
+        ]} />
+      </Carte>
+
+      <Carte titre="Évolution des colis en retour" sous="Colis en RTC1 et en RTX1 d'après le relevé de stock REFLEX du soir" icone={<History size={18} />}>
+        <GraphEvolution histo={histo} titre="Colis en retour RTC1 et RTX1" series={[
+          { k: 'rtc1', nom: 'RTC1', couleur: 'var(--orange, #ea580c)', axe: 'g', aire: false },
+          { k: 'rtx1', nom: 'RTX1', couleur: 'var(--red, #dc2626)', axe: 'g', aire: false },
         ]} />
       </Carte>
 
