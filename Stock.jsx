@@ -12,6 +12,7 @@ export default function Stock() {
   const [jour, setJour] = useState('')
   const [rows, setRows] = useState([])
   const [q, setQ] = useState('')
+  const [tri, setTri] = useState({ k: 'emplacement', sens: 1 }) // tri du tableau (par emplacement par défaut)
   const [qual, setQual] = useState('') // filtre qualité (LIV, REP, CAR…)
   const [err, setErr] = useState('')
   const [loading, setLoading] = useState(true)
@@ -95,8 +96,11 @@ export default function Stock() {
   }, [rows, refs])
   const shown = useMemo(() => {
     const k = q.trim().toUpperCase()
+    const val = r => tri.k === 'qualite' ? qualite(r) : tri.k === 'quantite' ? Number(r.quantite) || 0 : String(r[tri.k] ?? '')
+    const cmp = (a, b) => { const x = val(a), y = val(b); return typeof x === 'number' ? x - y : x.localeCompare(y, 'fr', { numeric: true, sensitivity: 'base' }) }
     return rows.filter(r => (!qual || qualite(r) === qual) && (!k || `${r.reference || ''} ${r.designation || ''} ${r.emplacement || ''} ${qualite(r)}`.toUpperCase().includes(k)))
-  }, [rows, q, qual, refs])
+      .sort((a, b) => tri.sens * cmp(a, b) || String(a.reference ?? '').localeCompare(String(b.reference ?? ''), 'fr', { numeric: true }))
+  }, [rows, q, qual, refs, tri])
   const total = useMemo(() => shown.reduce((s, r) => s + (Number(r.quantite) || 0), 0), [shown])
   const run = jours.find(j => j.jour === jour)
   const estSpot = jour === 'spot'
@@ -149,7 +153,8 @@ export default function Stock() {
               <div style={{ overflowX: 'auto' }}>
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
                   <thead><tr style={{ textAlign: 'left', color: 'var(--gray-500)', fontSize: 12 }}>
-                    <th style={{ padding: '8px 16px' }}>Référence</th><th>Désignation</th><th>Qualité</th><th style={{ textAlign: 'right' }}>Quantité</th><th style={{ padding: '0 16px' }}>Emplacement</th>
+                    {[['reference', 'Référence', { padding: '8px 16px' }], ['designation', 'Désignation', {}], ['qualite', 'Qualité', {}], ['quantite', 'Quantité', { textAlign: 'right' }], ['emplacement', 'Emplacement', { padding: '0 16px' }]].map(([k, l, st]) =>
+                      <th key={k} style={{ ...st, cursor: 'pointer', userSelect: 'none' }} onClick={() => setTri(t => ({ k, sens: t.k === k ? -t.sens : 1 }))}>{l}{tri.k === k ? (tri.sens === 1 ? ' ▲' : ' ▼') : ''}</th>)}
                   </tr></thead>
                   <tbody>
                     {shown.slice(0, 1000).map((r, i) => (
