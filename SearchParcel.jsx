@@ -43,7 +43,8 @@ export default function SearchParcel() {
     setQuery(q)
     setLoading(true)
     setSearched(true)
-    const { data } = await supabase.rpc('search_parcel', { p_barcode: q })
+    const { data, error: errRecherche } = await supabase.rpc('search_parcel', { p_barcode: q })
+    if (errRecherche) { console.error('search_parcel', errRecherche); toast.error(`Recherche impossible : ${errRecherche.message}`) }
     const parcels = data || []
     setResults(parcels)
     await loadRetours(q)
