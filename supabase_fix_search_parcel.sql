@@ -9,6 +9,7 @@ create index if not exists parcels_tour_idx on public.parcels (tour_id);
 create or replace function public.search_parcel(p_barcode text)
 returns table(barcode text, tour_name text, reference_name text, delivery_date date, excluded boolean, last_scan_result text, last_scan_at timestamptz, last_scan_by text, wrong_tour_name text, scan_count bigint, was_missing boolean)
 language plpgsql stable security definer set search_path = public as $$
+#variable_conflict use_column
 begin
   if auth.uid() is null or coalesce(public.current_user_role(), '') not in ('admin', 'operator', 'partner') then raise exception 'Accès refusé'; end if;
   return query
