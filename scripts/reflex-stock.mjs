@@ -9,18 +9,23 @@ const sb = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
 const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(new Date())
 // Déclenchement : le mail de fin de journée a été envoyé aujourd'hui (stock_triggers) et le relevé n'a pas encore été fait après cet envoi.
 // Repli : à partir de 22h30, si rien n'a été relevé aujourd'hui, on lance quand même. FORCE=1 : lancement immédiat.
+// Extraction « spot » : demandée depuis l'onglet Stock (stock_spot.demandee_at > releve_at, moins de 30 min). Écrite à part, supprimée au relevé du soir.
+let spot = false
 if (!process.env.FORCE) {
-  const [{ data: trg, error: te }, { data: run }] = await Promise.all([
+  const [{ data: trg, error: te }, { data: run }, { data: sp }] = await Promise.all([
     sb.from('stock_triggers').select('sent_at').eq('jour', today).maybeSingle(),
     sb.from('stock_runs').select('updated_at').eq('jour', today).maybeSingle(),
+    sb.from('stock_spot').select('demandee_at, releve_at').eq('id', 1).maybeSingle(),
   ])
   const hm = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date()).split(':').map(Number)
   const tard = hm[0] * 60 + hm[1] >= 22 * 60 + 30
   if (te) console.log('stock_triggers illisible (migration supabase_migration_stock_trigger.sql lancée ?) :', te.message)
   const attendu = trg?.sent_at ? !run || Date.parse(run.updated_at) < Date.parse(trg.sent_at) : (tard && !run)
-  if (!attendu) process.exit(0) // rien à faire pour l'instant (silencieux)
-  console.log(trg?.sent_at ? `Mail de fin de journée envoyé à ${trg.sent_at} : relevé du stock` : 'Repli 22h30 : relevé du stock sans envoi du mail')
-}
+  const spotDemande = sp?.demandee_at && Date.now() - Date.parse(sp.demandee_at) < 30 * 60000 && (!sp.releve_at || Date.parse(sp.releve_at) < Date.parse(sp.demandee_at))
+  if (!attendu && !spotDemande) process.exit(0) // rien à faire pour l'instant (silencieux)
+  if (attendu) console.log(trg?.sent_at ? `Mail de fin de journée envoyé à ${trg.sent_at} : relevé du stock` : 'Repli 22h30 : relevé du stock sans envoi du mail')
+  else { spot = true; console.log('Extraction spot demandée : relevé du stock') }
+} else if (process.env.SPOT) spot = true
 
 // BROWSER_CHANNEL=chrome : utilise le Chrome installé sur le PC (évite de télécharger le navigateur de Playwright)
 const browser = await chromium.launch({ ...(BROWSER_CHANNEL ? { channel: BROWSER_CHANNEL } : {}), ...(process.env.HEADED ? { headless: false, slowMo: 150 } : {}) })
@@ -105,6 +110,15 @@ const lignes = [...stock.values()].map(v => ({ jour: today, reference: v[1], des
   extra: { vl: v[2], prp: v[3], qualite: v[4], prp_prl: v[7], etat: v[8], motif: v[9], depot: v[10], date_reception: v[17] || null } }))
 console.log('Exemple :', JSON.stringify(lignes[0]))
 if (DRY_RUN) { console.log('DRY_RUN : rien enregistré'); process.exit(0) }
+if (spot) {
+  { const { error } = await sb.from('stock_spot_snapshots').delete().gte('id', 0); if (error) { console.log('Suppression de l\'extraction spot impossible :', error.message); process.exit(1) } }
+  for (let i = 0; i < lignes.length; i += 500) {
+    const { error } = await sb.from('stock_spot_snapshots').insert(lignes.slice(i, i + 500).map(({ jour, ...l }) => l))
+    if (error) { console.log('Enregistrement spot impossible :', error.message); process.exit(1) }
+  }
+  await sb.from('stock_spot').upsert({ id: 1, releve_at: new Date().toISOString(), lignes: lignes.length }, { ignoreDuplicates: false })
+  console.log(`Extraction spot enregistrée : ${lignes.length} lignes`); process.exit(0)
+}
 // Garde-fou : un relevé nettement plus petit que le précédent est suspect (lecture interrompue) : on ne remplace pas
 const { data: prev } = await sb.from('stock_runs').select('jour, lignes').lt('jour', today).order('jour', { ascending: false }).limit(1)
 if (prev?.[0] && stock.size < prev[0].lignes * 0.5) { console.log(`Relevé suspect (${stock.size} lignes contre ${prev[0].lignes} le ${prev[0].jour}) : non enregistré`); process.exit(1) }
@@ -115,3 +129,6 @@ for (let i = 0; i < lignes.length; i += 500) {
 }
 await sb.from('stock_runs').upsert({ jour: today, lignes: lignes.length, colonnes: ['GEI', 'VL', 'Prp', 'Qualité', 'Libellé', 'Quantité', 'Dépôt', 'Emplacement', 'Date de réception'], updated_at: new Date().toISOString() })
 console.log(`Relevé du ${today} enregistré : ${lignes.length} lignes`)
+// Le relevé du soir remplace l'extraction spot : elle est supprimée
+await sb.from('stock_spot_snapshots').delete().gte('id', 0)
+await sb.from('stock_spot').upsert({ id: 1, demandee_at: null, releve_at: null, lignes: 0 })

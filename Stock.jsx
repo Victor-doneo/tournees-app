@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { supabase } from './supabase'
-import { Boxes, Search, Download, ClipboardCheck } from 'lucide-react'
+import { Boxes, Search, Download, ClipboardCheck, Zap } from 'lucide-react'
 import StockInventaire from './StockInventaire'
 
 const parisDay = d => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(d)
@@ -15,6 +15,8 @@ export default function Stock() {
   const [qual, setQual] = useState('') // filtre qualité (LIV, REP, CAR…)
   const [err, setErr] = useState('')
   const [loading, setLoading] = useState(true)
+  const [spot, setSpot] = useState(null) // extraction spot { demandee_at, releve_at, lignes }
+  const [maintenant, setMaintenant] = useState(Date.now())
   const [inventaire, setInventaire] = useState(() => { try { return !!localStorage.getItem('inventaire-blanc-en-cours') } catch { return false } })
 
   useEffect(() => {
@@ -36,12 +38,35 @@ export default function Stock() {
     })()
   }, [])
 
+  const chargerSpot = async () => { const { data } = await supabase.from('stock_spot').select('demandee_at, releve_at, lignes').eq('id', 1).maybeSingle(); setSpot(data || null) }
+  useEffect(() => { chargerSpot(); const t = setInterval(() => { setMaintenant(Date.now()); chargerSpot() }, 10000); return () => clearInterval(t) }, [])
+  const spotPret = !!(spot?.releve_at && (!spot.demandee_at || Date.parse(spot.releve_at) >= Date.parse(spot.demandee_at)))
+  const spotEnCours = !!(spot?.demandee_at && !spotPret && maintenant - Date.parse(spot.demandee_at) < 30 * 60000)
+  const spotEchec = !!(spot?.demandee_at && !spotPret && !spotEnCours)
+  useEffect(() => { if (jour === 'spot' && spot && !spotPret && !spotEnCours) setJour(jours[0]?.jour || '') }, [jour, spot, spotPret, spotEnCours])
+  async function demanderSpot() {
+    await supabase.from('stock_spot_snapshots').delete().gte('id', 0) // la précédente est supprimée
+    const { error } = await supabase.from('stock_spot').upsert({ id: 1, demandee_at: new Date().toISOString(), releve_at: null, lignes: 0 })
+    if (error) { setErr(`${error.message} (migration supabase_migration_stock_spot.sql lancée ?)`); return }
+    setJour('spot'); setRows([]); chargerSpot()
+  }
+  const heure = d => new Date(d).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Paris' })
+
   useEffect(() => {
     if (!jour) return
     let stop = false
     ;(async () => {
       setLoading(true)
       const all = []
+      if (jour === 'spot') {
+        for (let from = 0; ; from += 1000) {
+          const { data, error } = await supabase.from('stock_spot_snapshots').select('reference, designation, quantite, emplacement, extra').order('reference').range(from, from + 999)
+          if (error) { if (!stop) setErr(error.message); break }
+          all.push(...(data || [])); if ((data || []).length < 1000) break
+        }
+        if (!stop) { setRows(all); setLoading(false) }
+        return
+      }
       for (let from = 0; ; from += 1000) {
         const { data, error } = await supabase.from('stock_snapshots').select('reference, designation, quantite, emplacement, extra').eq('jour', jour).order('reference').range(from, from + 999)
         if (error) { if (!stop) setErr(error.message); break }
@@ -50,7 +75,7 @@ export default function Stock() {
       if (!stop) { setRows(all); setLoading(false) }
     })()
     return () => { stop = true }
-  }, [jour])
+  }, [jour, spotPret])
 
   // Une ligne LIV ou REP dont l'emplacement est une tournée de référence (nom ou alias, ou un mot de l'emplacement) est « Planifié »
   const estTournee = emp => {
@@ -74,6 +99,7 @@ export default function Stock() {
   }, [rows, q, qual, refs])
   const total = useMemo(() => shown.reduce((s, r) => s + (Number(r.quantite) || 0), 0), [shown])
   const run = jours.find(j => j.jour === jour)
+  const estSpot = jour === 'spot'
 
   const exportCsv = () => {
     const esc = v => `"${String(v ?? '').replace(/"/g, '""')}"`
@@ -88,18 +114,21 @@ export default function Stock() {
         <p className="page-subtitle">Relevé du stock REFLEX, récupéré chaque soir après l'envoi du mail de fin de journée</p>
       </div>
       <div className="page-body">
-        {inventaire && <StockInventaire rows={rows} jour={jour} onClose={() => setInventaire(false)} />}
+        {inventaire && <StockInventaire rows={rows} jour={estSpot ? parisDay(new Date()) : jour} onClose={() => setInventaire(false)} />}
         {err && <div className="card" style={{ padding: 14, color: 'var(--red)', marginBottom: 16 }}>{err}</div>}
         <div className="card" style={{ overflow: 'hidden' }}>
           <div className="card-header" style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', justifyContent: 'space-between' }}>
             <div>
-              <div className="card-title">{jour ? `Stock du ${fr(jour)}` : 'Aucun relevé'}</div>
-              {run && <div style={{ fontSize: 12, color: 'var(--gray-400)', marginTop: 1 }}>{run.lignes} lignes · relevé à {new Date(run.updated_at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Paris' })}</div>}
+              <div className="card-title">{estSpot ? `Extraction spot${spot?.releve_at ? ` de ${heure(spot.releve_at)}` : ''}` : jour ? `Stock du ${fr(jour)}` : 'Aucun relevé'}</div>
+              {estSpot && <div style={{ fontSize: 12, color: 'var(--gray-400)', marginTop: 1 }}>{spotEnCours ? 'Extraction en cours (compter quelques minutes)…' : spotEchec ? 'Extraction non aboutie : relance-la' : `${spot?.lignes || 0} lignes · supprimée au relevé du soir`}</div>}
+              {!estSpot && run && <div style={{ fontSize: 12, color: 'var(--gray-400)', marginTop: 1 }}>{run.lignes} lignes · relevé à {new Date(run.updated_at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Paris' })}</div>}
             </div>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
               <select className="form-input" value={jour} onChange={e => setJour(e.target.value)} style={{ padding: '6px 10px' }}>
+                {(spotPret || spotEnCours) && <option value="spot">Spot{spot?.releve_at ? ` (${heure(spot.releve_at)})` : ' (en cours)'}</option>}
                 {jours.map(j => <option key={j.jour} value={j.jour}>{j.jour.split('-').reverse().join('/')}</option>)}
               </select>
+              <button className="btn btn-secondary btn-sm" onClick={demanderSpot} disabled={spotEnCours} title="Relevé immédiat du stock REFLEX, supprimé au relevé du soir"><Zap size={14} /> {spotEnCours ? 'Extraction en cours…' : 'Extraction spot'}</button>
               <button className="btn btn-sm" style={{ background: '#fff', border: '1px solid var(--gray-300, #d1d5db)' }} onClick={() => setInventaire(true)} disabled={!rows.length}><ClipboardCheck size={14} /> Inventaire</button>
               <button className="btn btn-secondary btn-sm" onClick={exportCsv} disabled={!shown.length}><Download size={14} /> CSV</button>
             </div>
