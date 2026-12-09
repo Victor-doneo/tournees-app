@@ -44,3 +44,7 @@ language sql stable as $$
   order by dd.delivery_date desc nulls last, t.name;
 $$;
 grant execute on function public.search_parcel(text) to authenticated;
+
+-- Recherche des étiquettes de retour et des demandes
+create index if not exists return_labels_barcode_trgm_idx on public.return_labels using gin (barcode gin_trgm_ops);
+create index if not exists demandes_bp_gin_idx on public.demandes using gin (bp);

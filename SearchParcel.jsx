@@ -47,31 +47,18 @@ export default function SearchParcel() {
     if (errRecherche) { console.error('search_parcel', errRecherche); toast.error(`Recherche impossible : ${errRecherche.message}`) }
     const parcels = data || []
     setResults(parcels)
-    await loadRetours(q)
-
-    // Récupérer les demandes rattachées aux colis trouvés
+    setLoading(false) // les colis s'affichent tout de suite ; demandes et retours arrivent ensuite, en parallèle
     const barcodes = parcels.map(p => p.barcode)
-    if (barcodes.length > 0) {
-      const { data: demandes } = await supabase
-        .from('demandes')
-        .select('id, type, status, bp')
-        .overlaps('bp', barcodes)
-        .order('created_at', { ascending: false })
-
-      const grouped = {}
-      for (const d of demandes || []) {
-        for (const bp of d.bp || []) {
-          if (!barcodes.includes(bp)) continue
-          if (!grouped[bp]) grouped[bp] = []
-          grouped[bp].push(d)
-        }
-      }
-      setDemandesByBarcode(grouped)
-    } else {
-      setDemandesByBarcode({})
-    }
-
-    setLoading(false)
+    await Promise.all([
+      loadRetours(q),
+      (async () => {
+        if (!barcodes.length) { setDemandesByBarcode({}); return }
+        const { data: demandes } = await supabase.from('demandes').select('id, type, status, bp').overlaps('bp', barcodes).order('created_at', { ascending: false })
+        const grouped = {}
+        for (const d of demandes || []) for (const bp of d.bp || []) { if (!barcodes.includes(bp)) continue; (grouped[bp] = grouped[bp] || []).push(d) }
+        setDemandesByBarcode(grouped)
+      })(),
+    ])
   }
 
   const hhmm = iso => iso ? new Date(iso).toLocaleTimeString('fr-FR', { timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit' }) : ''
@@ -80,8 +67,7 @@ export default function SearchParcel() {
   async function loadRetours(q) {
     const clean = q.replace(/[%,()]/g, '')
     const { data: labs } = await supabase.from('return_labels').select('*').or(`barcode.ilike.%${clean}%`).order('task_date', { ascending: false }).limit(20)
-    const out = []
-    for (const l of labs || []) {
+    const out = await Promise.all((labs || []).map(async l => {
       let tour = null
       if (l.tour_code) {
         const { data: dd } = await supabase.from('delivery_dates').select('id').eq('delivery_date', l.task_date).maybeSingle()
@@ -90,8 +76,8 @@ export default function SearchParcel() {
           tour = (ts || []).find(t => (t.tours_references?.name || t.name) === l.tour_code) || null
         }
       }
-      out.push({ ...l, tour })
-    }
+      return { ...l, tour }
+    }))
     setRetours(out)
   }
 
