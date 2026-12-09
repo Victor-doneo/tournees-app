@@ -8,7 +8,10 @@ create index if not exists parcels_tour_idx on public.parcels (tour_id);
 
 create or replace function public.search_parcel(p_barcode text)
 returns table(barcode text, tour_name text, reference_name text, delivery_date date, excluded boolean, last_scan_result text, last_scan_at timestamptz, last_scan_by text, wrong_tour_name text, scan_count bigint, was_missing boolean)
-language sql stable as $$
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if auth.uid() is null or coalesce(public.current_user_role(), '') not in ('admin', 'operator', 'partner') then raise exception 'Accès refusé'; end if;
+  return query
   with m as (
     select p.barcode, p.tour_id, p.excluded from public.parcels p where p.barcode ilike '%' || p_barcode || '%'
     union all
@@ -42,7 +45,7 @@ language sql stable as $$
     order by se.scanned_at desc limit 1
   ) w on true
   order by dd.delivery_date desc nulls last, t.name;
-$$;
+end $$;
 grant execute on function public.search_parcel(text) to authenticated;
 
 -- Recherche des étiquettes de retour et des demandes
