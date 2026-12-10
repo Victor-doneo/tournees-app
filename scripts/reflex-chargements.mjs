@@ -1,4 +1,4 @@
-// Chargements REFLEX (HFCG01) -> références NON VALIDÉES des chargements à icône violette (« % Avt »), enregistrées dans reflex_prep_non_validees
+// Chargements REFLEX (HFCG01) -> références NON VALIDÉES de TOUS les chargements de la date (VIOLET_ONLY=1 : seulement les violets), enregistrées dans reflex_prep_non_validees
 // (affichées dans Anomalies de préparation). Lecture seule dans REFLEX : sélection d'un chargement + Ctrl+L (ouvre la liste de ses préparations).
 // Env : REFLEX_USER, REFLEX_PASSWORD, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY ; facultatif DATE_LIV=jj/mm/aa (défaut : prochain jour de livraison), DRY_RUN=1 (rien n'est écrit), HEADED=1
 import { chromium } from 'playwright'
@@ -116,8 +116,8 @@ console.log(`Chargements du ${dateLiv} : ${chg.length}`)
 if (chg.length < 5) { console.log('Trop peu de chargements lus : arrêt (rien enregistré)'); await shot('chg-peu'); await browser.close(); process.exit(1) }
 const parSig = new Map(); for (const r of chg) { const k = (r.sigs[10] || '(vide)').slice(0, 40); parSig.set(k, (parSig.get(k) || 0) + 1) }
 console.log('Icônes % Avt :', JSON.stringify([...parSig]))
-const violets = chg.filter(r => (r.sigs[10] || '').includes(VIOLET))
-console.log(`Chargements à icône violette : ${violets.length} :`, violets.map(r => r.cells[6]).join(', '))
+const violets = process.env.VIOLET_ONLY ? chg.filter(r => (r.sigs[10] || '').includes(VIOLET)) : chg // par défaut : TOUS les chargements (VIOLET_ONLY=1 pour ne garder que les violets)
+console.log(`Chargements à ouvrir : ${violets.length} :`, violets.map(r => r.cells[6]).join(', '))
 
 // Fenêtre HFPE01 au-dessus de la liste des chargements : plusieurs façons de la fermer, vérifiées une à une
 const boutons = () => page.evaluate(() => {
