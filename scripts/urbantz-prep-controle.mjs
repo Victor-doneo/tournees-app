@@ -76,7 +76,7 @@ for (const bp of bps) {
   const l = (info.get(bp) || []).sort((a, b) => a.d.localeCompare(b.d))
   if (!l.length) { out.set(bp, { urbantz_statut: 'ABSENT', urbantz_client: null, urbantz_date: null, urbantz_retour_date: null }); console.log(`${bp} : absent d'Urbantz sur ${DAYS} jours`); continue }
   const last = l[l.length - 1]
-  const ret = l.filter(x => x.statut !== 'DELIVERED').pop()
+  const ret = l.filter(x => /NOT_DELIVERED|PICKED|FAIL|CANCEL|RETURN/i.test(x.statut)).pop()
   out.set(bp, { urbantz_statut: last.statut, urbantz_client: (l.filter(x => x.client).pop() || {}).client || null, urbantz_date: last.d, urbantz_retour_date: ret ? ret.d : null })
   console.log(`${bp} : ${l.map(x => `${x.d} ${x.statut}${x.round ? ' ' + x.round : ''}`).join(' | ')} -> ${last.statut}${out.get(bp).urbantz_client ? ' (' + out.get(bp).urbantz_client + ')' : ''}`)
 }
