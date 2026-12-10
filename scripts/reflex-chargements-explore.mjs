@@ -80,44 +80,50 @@ if (process.env.DATE_LIV) {
   const cible = await page.evaluate(() => { const i = [...document.querySelectorAll('input')].find(x => x.offsetParent !== null && /\d{2}\/\d{2}\/\d{2}/.test(x.value || '')); return i ? i.id : null })
   if (cible) { const f = page.locator(`[id="${cible}"]`); await f.click(); await f.fill(process.env.DATE_LIV); await f.press('Enter'); await sleep(5000); console.log('Date saisie :', process.env.DATE_LIV) } else console.log('Champ date introuvable')
 }
-// Lignes de la grille + images (icônes) situées sur la même ligne
+// Lecture de la grille : texte de chaque cellule + « signature » de l'icône située dans les cellules vides (élément au centre de la cellule)
 const lireGrille = () => page.evaluate(() => {
   const vis = e => e.offsetParent !== null
-  const dg = [...document.querySelectorAll('.dgrid-row')].filter(vis)
-  if (dg.length) return dg.map(r => { const b = r.getBoundingClientRect(); return { y: Math.round(b.y), cells: [...r.querySelectorAll('.dgrid-cell')].map(c => c.textContent.trim()), icons: [...r.querySelectorAll('img, [style*="background-image"], [class*="icon" i], [class*="icone" i]')].map(e => (e.tagName === 'IMG' ? e.getAttribute('src') : (e.getAttribute('class') || '') + ' ' + (e.getAttribute('style') || '')).slice(-90)) } })
-  const cells = [...document.querySelectorAll('.a-cell-inner')].filter(vis).map(e => { const r = e.getBoundingClientRect(); return { y: Math.round(r.y), x: Math.round(r.x), t: e.textContent.trim() } })
-  const icons = [...document.querySelectorAll('img, .a-cell-inner *, [style*="background-image"]')].filter(vis).map(e => {
-    const r = e.getBoundingClientRect(); const bg = getComputedStyle(e).backgroundImage
-    const s = e.tagName === 'IMG' ? e.getAttribute('src') : (bg && bg !== 'none' ? bg : null)
-    return s ? { y: Math.round(r.y), x: Math.round(r.x), s: String(s).slice(-90), w: Math.round(r.width) } : null
-  }).filter(Boolean)
+  const sigDe = (x, y) => {
+    for (const e of document.elementsFromPoint(x, y)) {
+      if (e.tagName === 'IMG') return 'IMG:' + (e.getAttribute('src') || '').slice(-70)
+      const cs = getComputedStyle(e)
+      if (cs.backgroundImage && cs.backgroundImage !== 'none') return 'BG:' + cs.backgroundImage.slice(-80)
+      const cl = typeof e.className === 'string' ? e.className : ''
+      if (/icon|ico|led|statut|avt/i.test(cl)) return 'CLS:' + cl.slice(0, 60)
+    }
+    return ''
+  }
+  const cells = [...document.querySelectorAll('.a-cell-inner')].filter(vis).map(e => { const r = e.getBoundingClientRect(); const t = e.textContent.trim(); return { y: Math.round(r.y), x: Math.round(r.x), t, sig: t ? '' : sigDe(r.x + r.width / 2, r.y + r.height / 2) } })
   const rows = {}
-  for (const c of cells) (rows[c.y] = rows[c.y] || { y: c.y, cells: [], icons: [] }).cells.push(c)
-  for (const ic of icons) { const k = Object.keys(rows).find(y => Math.abs(y - ic.y) < 14); if (k) rows[k].icons.push(ic) }
-  return Object.values(rows).sort((a, b) => a.y - b.y).map(r => ({ y: r.y, cells: r.cells.sort((a, b) => a.x - b.x).map(c => c.t), icons: r.icons.filter(i => i.w < 40).map(i => i.s) }))
+  for (const c of cells) (rows[c.y] = rows[c.y] || []).push(c)
+  return Object.entries(rows).map(([y, cs]) => ({ y: Number(y), cells: cs.sort((a, b) => a.x - b.x).map(c => c.t), sigs: cs.sort((a, b) => a.x - b.x).map(c => c.sig), xs: cs.map(c => c.x) })).sort((a, b) => a.y - b.y)
 })
 const g = await lireGrille()
-console.log(`Grille HFCG01 : ${g.length} lignes visibles`)
+const ZONE = 3 // 1re grille : lignes dont la cellule 4 est un code chargement à 6 chiffres
+const estChargement = r => /^\d{6}$/.test(r.cells[4] || '') && /^ta830camion/i.test(r.cells[5] || '')
+const chg = g.filter(estChargement)
+console.log(`Grille chargements : ${chg.length} lignes`)
 const sigs = new Map()
-for (const r of g) { const sig = r.icons.join(' | ') || '(aucune)'; sigs.set(sig, [...(sigs.get(sig) || []), r.cells.find(c => /^[A-Z0-9]{3,5}$/.test(c) && c !== r.cells[3]) || r.cells[4] || '?']) }
-for (const [sig, codes] of sigs) console.log(`Icône ${sig} : ${codes.length} chargement(s) : ${codes.join(', ')}`)
-for (const r of g.slice(0, 8)) console.log('  ligne :', JSON.stringify(r.cells), '| icônes :', JSON.stringify(r.icons))
-// Chargement « violet » : l'icône la moins fréquente (ou celle dont l'adresse contient « violet / purple / partiel »)
-const violet = [...sigs].find(([s]) => /violet|purple|part|lilas/i.test(s)) || [...sigs].sort((a, b) => a[1].length - b[1].length)[0]
+for (const r of chg) { const sig = r.sigs[10] || '(vide)'; sigs.set(sig, [...(sigs.get(sig) || []), r.cells[6] || r.cells[4]]) }
+for (const [sig, codes] of sigs) console.log(`Icône % Avt « ${sig} » : ${codes.length} chargement(s) : ${codes.join(', ')}`)
+// Chargement à ouvrir : un de ceux dont l'icône % Avt est la moins fréquente (violette en principe)
+const rare = [...sigs].sort((a, b) => a[1].length - b[1].length)[0]
 const idx = Number(process.env.ROW || 0)
-const cible = g.filter(r => (r.icons.join(' | ') || '(aucune)') === violet?.[0])[idx]
-if (!cible) { console.log('Aucune ligne à icône violette trouvée'); await browser.close(); process.exit(0) }
+const cible = chg.filter(r => (r.sigs[10] || '(vide)') === rare?.[0])[idx] || chg[0]
+if (!cible) { console.log('Aucun chargement trouvé'); await browser.close(); process.exit(0) }
 console.log('Chargement ouvert :', JSON.stringify(cible.cells))
-const x0 = cible.cells.length ? 300 : 300
-await page.mouse.click(x0, cible.y + 8); await sleep(800)
-await page.keyboard.press('Control+l'); await sleep(7000)
+await page.mouse.click(cible.xs[5] + 40, cible.y + 8); await sleep(800)
+await page.keyboard.press('Control+l'); await sleep(8000)
 await shot('chg-ctrl-l')
-const titres = await page.evaluate(() => [...document.querySelectorAll('.dijitDialogTitle, .a-window-title, .dijitTitlePaneTextNode, [class*="title" i]')].filter(e => e.offsetParent !== null).map(e => e.textContent.trim()).filter(Boolean).slice(0, 10))
-console.log('Titres visibles :', JSON.stringify(titres))
 const g2 = await lireGrille()
-console.log(`Écran après Ctrl+L : ${g2.length} lignes visibles`)
-for (const r of g2.slice(0, 40)) console.log('  ', JSON.stringify(r.cells), r.icons.length ? '| icônes ' + JSON.stringify(r.icons) : '')
-const txt = await page.evaluate(() => document.body.innerText.replace(/\s+/g, ' ').slice(0, 800))
-console.log('Texte de la page :', txt)
+const lignes = g2.filter(r => !estChargement(r))
+console.log(`Après Ctrl+L : ${lignes.length} ligne(s) hors liste des chargements`)
+for (const r of lignes.slice(0, 60)) console.log('  ', JSON.stringify(r.cells), r.sigs.some(x => x) ? '| icônes ' + JSON.stringify(r.sigs.map((x, i) => x ? `${i}:${x}` : null).filter(Boolean)) : '')
+// En-têtes de colonnes visibles (texte des éléments « header » sous la grille des lignes)
+const entetes = await page.evaluate(() => [...document.querySelectorAll('[class*="header" i], th, .a-header-cell')].filter(e => e.offsetParent !== null).map(e => { const r = e.getBoundingClientRect(); return { y: Math.round(r.y), x: Math.round(r.x), t: e.textContent.trim().slice(0, 30) } }).filter(h => h.t))
+const parY = {}; for (const h of entetes) (parY[h.y] = parY[h.y] || []).push(h)
+for (const [y, hs] of Object.entries(parY)) console.log(`En-têtes y=${y} :`, hs.sort((a, b) => a.x - b.x).map(h => h.t).join(' | '))
+const titresFen = await page.evaluate(() => document.body.innerText.match(/HF[A-Z]{2}\d{2} - [^\n]{3,60}/g))
+console.log('Fenêtres REFLEX :', JSON.stringify(titresFen))
 console.log('Captures : reflex-chg-1.png (liste) et reflex-chg-ctrl-l.png (après Ctrl+L)')
 await browser.close()
