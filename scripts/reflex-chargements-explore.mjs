@@ -73,7 +73,7 @@ const diag = await page.evaluate(() => {
 console.log('Structure de la page :', JSON.stringify(diag, null, 1))
 if (process.env.DATE_LIV) {
   const d = page.locator('input[type=text]').filter({ visible: true }).filter({ hasNot: page.locator('x') })
-  const cible = await page.evaluate(() => { const i = [...document.querySelectorAll('input')].find(x => x.offsetParent !== null && /^\d{2}\/\d{2}\/\d{2}/.test(x.value || '')); return i ? i.id : null })
+  const cible = await page.evaluate(() => { const i = [...document.querySelectorAll('input')].find(x => x.offsetParent !== null && /\d{2}\/\d{2}\/\d{2}/.test(x.value || '')); return i ? i.id : null })
   if (cible) { const f = page.locator(`[id="${cible}"]`); await f.click(); await f.fill(process.env.DATE_LIV); await f.press('Enter'); await sleep(5000); console.log('Date saisie :', process.env.DATE_LIV) } else console.log('Champ date introuvable')
 }
 // Lignes de la grille + images (icônes) situées sur la même ligne
