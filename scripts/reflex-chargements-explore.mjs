@@ -49,9 +49,18 @@ await login()
 const box = await page.evaluate(() => { const c = [...document.querySelectorAll('input[type=text], input:not([type])')].filter(i => { const r = i.getBoundingClientRect(); return i.offsetParent !== null && r.y < 70 && r.x > window.innerWidth * 0.5 && r.width > 40 }).sort((a, b) => b.getBoundingClientRect().x - a.getBoundingClientRect().x)[0]; return c ? c.id || null : null })
 if (!box) { console.log('Zone de recherche de menu introuvable'); await browser.close(); process.exit(1) }
 const inp = page.locator(`[id="${box}"]`)
-await inp.click().catch(() => {}); await inp.fill('').catch(() => {}); await inp.type('Gestion des chargements', { delay: 80 }).catch(() => {}); await sleep(2500)
-const hit = page.getByText(/Gestion des chargements \(HFCG01\)/).filter({ visible: true }).first()
-if (!(await hit.count())) { console.log('Entrée HFCG01 introuvable'); await shot('chg-menu'); await browser.close(); process.exit(1) }
+let hit = null
+for (const terme of ['Gestion des chargements', 'chargements', 'HFCG01']) {
+  await inp.click().catch(() => {}); await inp.fill('').catch(() => {}); await inp.type(terme, { delay: 80 }).catch(() => {}); await sleep(3000)
+  const entrees = await page.evaluate(() => [...new Set([...document.querySelectorAll('*')].filter(e => e.offsetParent !== null && e.children.length === 0 && /charg|HFCG/i.test(e.textContent || '')).map(e => e.textContent.trim()).filter(t => t.length < 120))].slice(0, 15))
+  console.log(`Recherche « ${terme} » -> entrées visibles :`, JSON.stringify(entrees))
+  hit = page.getByText(/HFCG01/).filter({ visible: true }).first()
+  if (await hit.count()) break
+  hit = page.getByText(/Gestion des chargements/i).filter({ visible: true }).first()
+  if (await hit.count()) break
+  hit = null
+}
+if (!hit) { console.log('Entrée HFCG01 introuvable'); await shot('chg-menu'); await browser.close(); process.exit(1) }
 await hit.dblclick().catch(() => {}); await sleep(7000)
 await shot('chg-1')
 if (process.env.DATE_LIV) {
