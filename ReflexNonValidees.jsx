@@ -54,7 +54,7 @@ export default function ReflexNonValidees() {
       {loading ? <div className="loading-center" style={{ padding: 24 }}><div className="spinner dark" /></div> : (
         <div style={{ overflowX: 'auto' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
-            <thead><tr style={{ textAlign: 'left', color: 'var(--gray-500)', fontSize: 12 }}><th style={{ padding: '8px 16px' }}>Tournée</th><th>Référence</th><th>Emplacement en stock</th></tr></thead>
+            <thead><tr style={{ textAlign: 'left', color: 'var(--gray-500)', fontSize: 12 }}><th style={{ padding: '8px 16px' }}>Tournée</th><th>Référence</th><th>Réception REFLEX</th><th>Emplacement en stock</th></tr></thead>
             <tbody>
               {parTour.flatMap(([tour, lst]) => lst.map((r, i) => {
                 const st = stock[r.reference]
@@ -62,6 +62,7 @@ export default function ReflexNonValidees() {
                   <tr key={r.id} style={{ borderTop: i === 0 ? '2px solid var(--gray-200, #e5e7eb)' : '1px solid var(--gray-100)' }}>
                     <td style={{ padding: '7px 16px', fontWeight: 600 }}>{i === 0 ? `${tour} (${lst.length})` : ''}</td>
                     <td><code>{r.reference}</code></td>
+                    <td>{!r.reflex_controle_at ? <span style={{ color: 'var(--gray-400)' }}>—</span> : r.reflex_statut === 'receptionne' ? <span style={{ color: '#059669' }}>Reçu{r.reflex_date ? ` le ${r.reflex_date}` : ''}</span> : <span style={{ color: '#dc2626', fontWeight: 600 }} title={r.reflex_statut === 'manquant' ? 'Réception avec manquant' : 'Aucune réception trouvée'}>NR</span>}</td>
                     <td>{st ? st.map((s, k) => <span key={k} style={{ marginRight: 10 }}><Boxes size={12} style={{ verticalAlign: -1 }} /> {s.emp || '—'}{s.qual ? ` (${s.qual})` : ''}</span>) : <span style={{ color: 'var(--gray-400)' }}>pas dans le stock</span>}</td>
                   </tr>
                 )
