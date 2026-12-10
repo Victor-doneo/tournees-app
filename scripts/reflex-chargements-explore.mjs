@@ -49,26 +49,30 @@ await login()
 const box = await page.evaluate(() => { const c = [...document.querySelectorAll('input[type=text], input:not([type])')].filter(i => { const r = i.getBoundingClientRect(); return i.offsetParent !== null && r.y < 70 && r.x > window.innerWidth * 0.5 && r.width > 40 }).sort((a, b) => b.getBoundingClientRect().x - a.getBoundingClientRect().x)[0]; return c ? c.id || null : null })
 if (!box) { console.log('Zone de recherche de menu introuvable'); await browser.close(); process.exit(1) }
 const inp = page.locator(`[id="${box}"]`)
-let hit = null
-for (const terme of ['Gestion des chargements', 'chargements', 'HFCG01']) {
+// Ouvre l'écran : on essaie chaque entrée de menu proposée jusqu'à voir « HFCG01 » dans la fenêtre
+const ecranOuvert = () => page.evaluate(() => /HFCG01/.test(document.body.innerText))
+let ouvert = false
+for (const terme of ['Gestion des chargements', 'HFCG01', 'chargements']) {
   await inp.click().catch(() => {}); await inp.fill('').catch(() => {}); await inp.type(terme, { delay: 80 }).catch(() => {}); await sleep(3000)
-  const entrees = await page.evaluate(() => [...new Set([...document.querySelectorAll('*')].filter(e => e.offsetParent !== null && e.children.length === 0 && /charg|HFCG/i.test(e.textContent || '')).map(e => e.textContent.trim()).filter(t => t.length < 120))].slice(0, 15))
-  console.log(`Recherche « ${terme} » -> entrées visibles :`, JSON.stringify(entrees))
-  hit = page.getByText(/HFCG01/).filter({ visible: true }).first()
-  if (await hit.count()) break
-  hit = page.getByText(/Gestion des chargements/i).filter({ visible: true }).first()
-  if (await hit.count()) break
-  hit = null
+  const cands = page.getByText(/gestion des chargements|HFCG01/i).filter({ visible: true })
+  const n = await cands.count()
+  console.log(`Recherche « ${terme} » : ${n} entrée(s) candidate(s)`)
+  for (let i = 0; i < Math.min(n, 4) && !ouvert; i++) {
+    const t = (await cands.nth(i).textContent().catch(() => '') || '').trim().slice(0, 80)
+    console.log(`  essai de l'entrée ${i} : « ${t} »`)
+    await cands.nth(i).dblclick().catch(() => {}); await sleep(8000)
+    ouvert = await ecranOuvert()
+  }
+  if (ouvert) break
 }
-if (!hit) { console.log('Entrée HFCG01 introuvable'); await shot('chg-menu'); await browser.close(); process.exit(1) }
-await hit.dblclick().catch(() => {}); await sleep(9000)
 await shot('chg-1')
+console.log(ouvert ? 'Écran HFCG01 ouvert' : 'Écran HFCG01 NON ouvert')
 const diag = await page.evaluate(() => {
   const vis = e => e.offsetParent !== null
   const n = sel => [...document.querySelectorAll(sel)].filter(vis).length
   const inputs = [...document.querySelectorAll('input')].filter(vis).map(i => `${i.id || i.name || '?'}=${(i.value || '').slice(0, 20)}`).slice(0, 12)
   const row = document.querySelector('.dgrid-row, [role=row], tr.dojoxGridRow, .a-row')
-  return { dgridRow: n('.dgrid-row'), cell: n('.a-cell-inner'), roleRow: n('[role=row]'), tr: n('tr'), img: n('img'), titres: [...document.querySelectorAll('[class*="title" i]')].filter(vis).map(e => e.textContent.trim().slice(0, 60)).filter(Boolean).slice(0, 8), inputs, premiereLigne: row ? row.outerHTML.slice(0, 900) : null, texte: document.body.innerText.replace(/\s+/g, ' ').slice(0, 400) }
+  return { dgridRow: n('.dgrid-row'), cell: n('.a-cell-inner'), roleRow: n('[role=row]'), tr: n('tr'), img: n('img'), inputs, premiereLigne: row ? row.outerHTML.slice(0, 900) : null, texte: document.body.innerText.replace(/\s+/g, ' ').slice(0, 500) }
 })
 console.log('Structure de la page :', JSON.stringify(diag, null, 1))
 if (process.env.DATE_LIV) {
