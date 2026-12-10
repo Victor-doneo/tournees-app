@@ -119,13 +119,34 @@ console.log('Icônes % Avt :', JSON.stringify([...parSig]))
 const violets = chg.filter(r => (r.sigs[10] || '').includes(VIOLET))
 console.log(`Chargements à icône violette : ${violets.length} :`, violets.map(r => r.cells[6]).join(', '))
 
-// Fenêtre HFPE01 au-dessus : bouton « Quitter » non recouvert
-const quitter = async () => {
-  const pos = await page.evaluate(() => [...document.querySelectorAll('button, .dijitButtonNode, .dijitButtonText, span, div')].filter(e => e.offsetParent !== null && e.children.length === 0 && /^Quitter$/.test(e.textContent.trim())).map(e => { const r = e.getBoundingClientRect(); const cx = r.x + r.width / 2, cy = r.y + r.height / 2; const top = document.elementFromPoint(cx, cy); return { cx, cy, libre: !!top && (top === e || e.contains(top) || top.contains(e)) } }).filter(p => p.libre))
-  if (!pos.length) return false
-  const p = pos[pos.length - 1]
-  await page.mouse.dblclick(p.cx, p.cy); await sleep(2500)
-  return true
+// Fenêtre HFPE01 au-dessus de la liste des chargements : plusieurs façons de la fermer, vérifiées une à une
+const boutons = () => page.evaluate(() => {
+  const vis = e => e.offsetParent !== null
+  const res = { boutons: [], fermer: [] }
+  for (const e of document.querySelectorAll('*')) {
+    if (!vis(e)) continue
+    const t = e.children.length === 0 ? e.textContent.trim() : ''
+    const r = e.getBoundingClientRect(); const cx = r.x + r.width / 2, cy = r.y + r.height / 2
+    const top = document.elementFromPoint(cx, cy)
+    const libre = !!top && (top === e || e.contains(top) || top.contains(e))
+    if (/^(Quitter|Annuler|Fermer)$/i.test(t)) res.boutons.push({ t, cx, cy, libre })
+    const cl = typeof e.className === 'string' ? e.className : ''
+    const ti = e.getAttribute('title') || ''
+    if (/close|fermer/i.test(cl + ' ' + ti) && r.width > 4 && r.width < 60) res.fermer.push({ cx, cy, libre, d: `${e.tagName}.${cl.slice(0, 40)}|${ti}` })
+  }
+  return res
+})
+const lignesOuvertes = async code => (await lireGrille()).some(r => r.cells[17] === code)
+const fermerPreparations = async code => {
+  const b = await boutons()
+  console.log(`  fermeture : boutons ${JSON.stringify(b.boutons.map(x => `${x.t}${x.libre ? '' : '(couvert)'}@${Math.round(x.cx)},${Math.round(x.cy)}`))} | icônes fermer ${JSON.stringify(b.fermer.slice(-4).map(x => `${x.d}${x.libre ? '' : '(couvert)'}@${Math.round(x.cx)},${Math.round(x.cy)}`))}`)
+  const libres = b.boutons.filter(x => x.libre && /^Quitter$/i.test(x.t))
+  if (libres.length) { const p = libres[libres.length - 1]; await page.mouse.dblclick(p.cx, p.cy); await sleep(2500); if (!(await lignesOuvertes(code))) return 'bouton Quitter' }
+  await page.keyboard.press('Escape'); await sleep(1500)
+  if (!(await lignesOuvertes(code))) return 'touche Échap'
+  const x = (await boutons()).fermer.filter(y => y.libre)
+  if (x.length) { const p = x[x.length - 1]; await page.mouse.click(p.cx, p.cy); await sleep(2000); if (!(await lignesOuvertes(code))) return 'icône de fermeture' }
+  return null
 }
 
 const out = [] // { tour, chargement, reference }
@@ -146,9 +167,9 @@ for (const c of violets) {
   for (const r of nonVal) out.push({ jour_livraison: jourLiv, tour_code: tour, chargement: code, reference: r.cells[5], destinataire: r.cells[4] || null })
   if (!seen.size) await shot(`chg-vide-${tour}`)
   // retour à la liste des chargements
-  let ferme = false
-  for (let i = 0; i < 3 && !ferme; i++) { await quitter(); ferme = !(await lireGrille()).some(r => r.cells[17] === code) }
-  if (!ferme) { console.log('Fenêtre des préparations non fermée : arrêt par précaution'); await shot('chg-ferme'); break }
+  const comment = await fermerPreparations(code)
+  if (!comment) { console.log('Fenêtre des préparations non fermée : arrêt par précaution'); await shot('chg-ferme'); break }
+  console.log(`  fenêtre des préparations fermée (${comment})`)
 }
 await browser.close()
 console.log(`${out.length} référence(s) non validée(s) :`, out.slice(0, 20).map(r => `${r.tour_code}:${r.reference}`).join(', '))
