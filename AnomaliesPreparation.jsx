@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { supabase } from './supabase'
 import { RefreshCw, Package, AlertTriangle } from 'lucide-react'
+import ReflexNonValidees from './ReflexNonValidees'
 
 export default function AnomaliesPreparation() {
   const [data, setData] = useState([]) // [{ tour, parcels: [{ barcode, lastWrongTour }] }]
@@ -91,6 +92,7 @@ export default function AnomaliesPreparation() {
       </div>
 
       <div className="page-body">
+        <ReflexNonValidees />
         {/* Résumé */}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: 12, marginBottom: 20 }}>
           <div style={{ background: 'var(--white)', borderRadius: 'var(--radius)', border: '1px solid var(--gray-200)', borderTop: '3px solid var(--red)', padding: '14px 16px', boxShadow: 'var(--shadow-sm)' }}>
