@@ -61,8 +61,16 @@ for (const terme of ['Gestion des chargements', 'chargements', 'HFCG01']) {
   hit = null
 }
 if (!hit) { console.log('Entrée HFCG01 introuvable'); await shot('chg-menu'); await browser.close(); process.exit(1) }
-await hit.dblclick().catch(() => {}); await sleep(7000)
+await hit.dblclick().catch(() => {}); await sleep(9000)
 await shot('chg-1')
+const diag = await page.evaluate(() => {
+  const vis = e => e.offsetParent !== null
+  const n = sel => [...document.querySelectorAll(sel)].filter(vis).length
+  const inputs = [...document.querySelectorAll('input')].filter(vis).map(i => `${i.id || i.name || '?'}=${(i.value || '').slice(0, 20)}`).slice(0, 12)
+  const row = document.querySelector('.dgrid-row, [role=row], tr.dojoxGridRow, .a-row')
+  return { dgridRow: n('.dgrid-row'), cell: n('.a-cell-inner'), roleRow: n('[role=row]'), tr: n('tr'), img: n('img'), titres: [...document.querySelectorAll('[class*="title" i]')].filter(vis).map(e => e.textContent.trim().slice(0, 60)).filter(Boolean).slice(0, 8), inputs, premiereLigne: row ? row.outerHTML.slice(0, 900) : null, texte: document.body.innerText.replace(/\s+/g, ' ').slice(0, 400) }
+})
+console.log('Structure de la page :', JSON.stringify(diag, null, 1))
 if (process.env.DATE_LIV) {
   const d = page.locator('input[type=text]').filter({ visible: true }).filter({ hasNot: page.locator('x') })
   const cible = await page.evaluate(() => { const i = [...document.querySelectorAll('input')].find(x => x.offsetParent !== null && /^\d{2}\/\d{2}\/\d{2}/.test(x.value || '')); return i ? i.id : null })
@@ -71,6 +79,8 @@ if (process.env.DATE_LIV) {
 // Lignes de la grille + images (icônes) situées sur la même ligne
 const lireGrille = () => page.evaluate(() => {
   const vis = e => e.offsetParent !== null
+  const dg = [...document.querySelectorAll('.dgrid-row')].filter(vis)
+  if (dg.length) return dg.map(r => { const b = r.getBoundingClientRect(); return { y: Math.round(b.y), cells: [...r.querySelectorAll('.dgrid-cell')].map(c => c.textContent.trim()), icons: [...r.querySelectorAll('img, [style*="background-image"], [class*="icon" i], [class*="icone" i]')].map(e => (e.tagName === 'IMG' ? e.getAttribute('src') : (e.getAttribute('class') || '') + ' ' + (e.getAttribute('style') || '')).slice(-90)) } })
   const cells = [...document.querySelectorAll('.a-cell-inner')].filter(vis).map(e => { const r = e.getBoundingClientRect(); return { y: Math.round(r.y), x: Math.round(r.x), t: e.textContent.trim() } })
   const icons = [...document.querySelectorAll('img, .a-cell-inner *, [style*="background-image"]')].filter(vis).map(e => {
     const r = e.getBoundingClientRect(); const bg = getComputedStyle(e).backgroundImage
