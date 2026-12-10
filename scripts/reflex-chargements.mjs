@@ -1,0 +1,158 @@
+// Chargements REFLEX (HFCG01) -> références NON VALIDÉES des chargements à icône violette (« % Avt »), enregistrées dans reflex_prep_non_validees
+// (affichées dans Anomalies de préparation). Lecture seule dans REFLEX : sélection d'un chargement + Ctrl+L (ouvre la liste de ses préparations).
+// Env : REFLEX_USER, REFLEX_PASSWORD, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY ; facultatif DATE_LIV=jj/mm/aa (défaut : prochain jour de livraison), DRY_RUN=1 (rien n'est écrit), HEADED=1
+import { chromium } from 'playwright'
+import { createClient } from '@supabase/supabase-js'
+const { REFLEX_USER, REFLEX_PASSWORD, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, BROWSER_CHANNEL, DRY_RUN } = process.env
+for (const [k, v] of Object.entries({ REFLEX_USER, REFLEX_PASSWORD, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY })) if (!v) { console.log(`Secret manquant : ${k} — étape ignorée`); process.exit(0) }
+const sb = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
+// Jour de livraison visé : DATE_LIV (jj/mm/aa) ou le prochain jour ouvré (lendemain, dimanche -> lundi)
+const demain = (() => { const d = new Date(Date.now() + 864e5); const ymd = x => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(x); let s = ymd(d); if (new Date(s + 'T12:00:00Z').getUTCDay() === 0) s = ymd(new Date(d.getTime() + 864e5)); return s })()
+const dateLiv = process.env.DATE_LIV || demain.split('-').reverse().map((x, i) => i === 2 ? x.slice(2) : x).join('/')
+const jourLiv = `20${dateLiv.split('/')[2]}-${dateLiv.split('/')[1]}-${dateLiv.split('/')[0]}`
+// Signatures d'icônes REFLEX (hash de l'image) : violet = chargement partiellement préparé ; « validée » = case Validée d'une préparation
+const VIOLET = process.env.SIG_VIOLET || '9176824E1E00A83CCB74F6BA2E2456AB'
+const VALIDEE = process.env.SIG_VALIDEE || '3FFBA7BCBA714806019E0AEDC1D717D6'
+
+// BROWSER_CHANNEL=chrome : utilise le Chrome installé sur le PC (évite de télécharger le navigateur de Playwright)
+const browser = await chromium.launch({ ...(BROWSER_CHANNEL ? { channel: BROWSER_CHANNEL } : {}), ...(process.env.HEADED ? { headless: false, slowMo: 150 } : {}) })
+const context = await browser.newContext({ locale: 'fr-FR', viewport: { width: 1600, height: 900 } })
+let page = await context.newPage()
+// Si REFLEX ouvre l'écran dans une nouvelle fenêtre, on bascule dessus
+context.on('page', async p => {
+  await p.waitForLoadState('domcontentloaded').catch(() => {})
+  console.log('  nouvelle fenêtre ouverte :', p.url())
+  page = p
+  // Si cette fenêtre se ferme (REFLEX en ouvre parfois une éphémère), on revient sur la dernière fenêtre encore ouverte
+  p.on('close', () => {
+    if (page !== p) return
+    const open = context.pages().filter(x => !x.isClosed())
+    if (open.length) { page = open[open.length - 1]; console.log('  fenêtre fermée : retour sur', page.url()) }
+  })
+})
+const shot = async n => page.screenshot({ path: `reflex-${n}.png`, fullPage: true }).catch(() => {})
+const sleep = ms => page.waitForTimeout(ms)
+
+async function login() {
+  await page.goto('https://ereflex.cchezvous.fr/reflex/env/production', { waitUntil: 'domcontentloaded' })
+  await page.locator('input[name=user]').fill(REFLEX_USER)
+  await page.locator('input[name=password]').fill(REFLEX_PASSWORD)
+  // La connexion demande un double clic sur la flèche verte, située juste à droite du champ du mot de passe
+  const box = await page.locator('input[name=password]').boundingBox()
+  for (const dx of [24, 18, 30, 12, 36]) {
+    await page.mouse.dblclick(box.x + box.width + dx, box.y + box.height / 2)
+    const gone = await page.waitForSelector('input[name=user]', { state: 'detached', timeout: 6000 }).then(() => true).catch(() => false)
+    if (gone) break
+  }
+  if (await page.locator('input[name=user]').count()) {
+    await page.locator('input[name=password]').press('Enter')
+    await page.waitForSelector('input[name=user]', { state: 'detached', timeout: 15000 }).catch(() => {})
+  }
+  if (await page.locator('input[name=user]').count()) throw new Error('Connexion REFLEX refusée (identifiants, adresse IP non autorisée ou flèche non trouvée)')
+  await sleep(6000)
+  console.log('Connecté à REFLEX')
+}
+
+
+
+await login()
+const box = await page.evaluate(() => { const c = [...document.querySelectorAll('input[type=text], input:not([type])')].filter(i => { const r = i.getBoundingClientRect(); return i.offsetParent !== null && r.y < 70 && r.x > window.innerWidth * 0.5 && r.width > 40 }).sort((a, b) => b.getBoundingClientRect().x - a.getBoundingClientRect().x)[0]; return c ? c.id || null : null })
+if (!box) { console.log('Zone de recherche de menu introuvable'); await browser.close(); process.exit(1) }
+const inp = page.locator(`[id="${box}"]`)
+// Ouvre l'écran : on essaie chaque entrée de menu proposée jusqu'à voir « HFCG01 » dans la fenêtre
+const ecranOuvert = () => page.evaluate(() => /HFCG01/.test(document.body.innerText))
+let ouvert = false
+for (const terme of ['Gestion des chargements', 'HFCG01', 'chargements']) {
+  await inp.click().catch(() => {}); await inp.fill('').catch(() => {}); await inp.type(terme, { delay: 80 }).catch(() => {}); await sleep(3000)
+  const cands = page.getByText(/gestion des chargements|HFCG01/i).filter({ visible: true })
+  const n = await cands.count()
+  console.log(`Recherche « ${terme} » : ${n} entrée(s) candidate(s)`)
+  for (let i = 0; i < Math.min(n, 4) && !ouvert; i++) {
+    const t = (await cands.nth(i).textContent().catch(() => '') || '').trim().slice(0, 80)
+    console.log(`  essai de l'entrée ${i} : « ${t} »`)
+    await cands.nth(i).dblclick().catch(() => {}); await sleep(8000)
+    ouvert = await ecranOuvert()
+  }
+  if (ouvert) break
+}
+await shot('chg-1')
+console.log(ouvert ? 'Écran HFCG01 ouvert' : 'Écran HFCG01 NON ouvert')
+const diag = await page.evaluate(() => {
+  const vis = e => e.offsetParent !== null
+  const n = sel => [...document.querySelectorAll(sel)].filter(vis).length
+  const inputs = [...document.querySelectorAll('input')].filter(vis).map(i => `${i.id || i.name || '?'}=${(i.value || '').slice(0, 20)}`).slice(0, 12)
+  const row = document.querySelector('.dgrid-row, [role=row], tr.dojoxGridRow, .a-row')
+  return { dgridRow: n('.dgrid-row'), cell: n('.a-cell-inner'), roleRow: n('[role=row]'), tr: n('tr'), img: n('img'), inputs, premiereLigne: row ? row.outerHTML.slice(0, 900) : null, texte: document.body.innerText.replace(/\s+/g, ' ').slice(0, 500) }
+})
+console.log('Structure de la page :', JSON.stringify(diag, null, 1))
+if (true) {
+  const d = page.locator('input[type=text]').filter({ visible: true }).filter({ hasNot: page.locator('x') })
+  const cible = await page.evaluate(() => { const i = [...document.querySelectorAll('input')].find(x => x.offsetParent !== null && /\d{2}\/\d{2}\/\d{2}/.test(x.value || '')); return i ? i.id : null })
+  if (cible) { const f = page.locator(`[id="${cible}"]`); await f.click(); await f.fill(dateLiv); await f.press('Enter'); await sleep(5000); console.log('Date saisie :', dateLiv) } else console.log('Champ date introuvable')
+}
+// Lecture de la grille : texte de chaque cellule + « signature » de l'icône située dans les cellules vides (élément au centre de la cellule)
+const lireGrille = () => page.evaluate(() => {
+  const vis = e => e.offsetParent !== null
+  const sigDe = (x, y) => {
+    for (const e of document.elementsFromPoint(x, y)) {
+      if (e.tagName === 'IMG') return 'IMG:' + (e.getAttribute('src') || '').slice(-70)
+      const cs = getComputedStyle(e)
+      if (cs.backgroundImage && cs.backgroundImage !== 'none') return 'BG:' + cs.backgroundImage.slice(-80)
+      const cl = typeof e.className === 'string' ? e.className : ''
+      if (/icon|ico|led|statut|avt/i.test(cl)) return 'CLS:' + cl.slice(0, 60)
+    }
+    return ''
+  }
+  const cells = [...document.querySelectorAll('.a-cell-inner')].filter(vis).map(e => { const r = e.getBoundingClientRect(); const t = e.textContent.trim(); return { y: Math.round(r.y), x: Math.round(r.x), t, sig: t ? '' : sigDe(r.x + r.width / 2, r.y + r.height / 2) } })
+  const rows = {}
+  for (const c of cells) (rows[c.y] = rows[c.y] || []).push(c)
+  return Object.entries(rows).map(([y, cs]) => ({ y: Number(y), cells: cs.sort((a, b) => a.x - b.x).map(c => c.t), sigs: cs.sort((a, b) => a.x - b.x).map(c => c.sig), xs: cs.map(c => c.x) })).sort((a, b) => a.y - b.y)
+})
+
+const g = await lireGrille()
+const estChargement = r => /^\d{6}$/.test(r.cells[4] || '') && /^ta830camion/i.test(r.cells[5] || '')
+const chg = g.filter(estChargement)
+console.log(`Chargements du ${dateLiv} : ${chg.length}`)
+if (chg.length < 5) { console.log('Trop peu de chargements lus : arrêt (rien enregistré)'); await shot('chg-peu'); await browser.close(); process.exit(1) }
+const parSig = new Map(); for (const r of chg) { const k = (r.sigs[10] || '(vide)').slice(0, 40); parSig.set(k, (parSig.get(k) || 0) + 1) }
+console.log('Icônes % Avt :', JSON.stringify([...parSig]))
+const violets = chg.filter(r => (r.sigs[10] || '').includes(VIOLET))
+console.log(`Chargements à icône violette : ${violets.length} :`, violets.map(r => r.cells[6]).join(', '))
+
+// Fenêtre HFPE01 au-dessus : bouton « Quitter » non recouvert
+const quitter = async () => {
+  const pos = await page.evaluate(() => [...document.querySelectorAll('button, .dijitButtonNode, .dijitButtonText, span, div')].filter(e => e.offsetParent !== null && e.children.length === 0 && /^Quitter$/.test(e.textContent.trim())).map(e => { const r = e.getBoundingClientRect(); const cx = r.x + r.width / 2, cy = r.y + r.height / 2; const top = document.elementFromPoint(cx, cy); return { cx, cy, libre: !!top && (top === e || e.contains(top) || top.contains(e)) } }).filter(p => p.libre))
+  if (!pos.length) return false
+  const p = pos[pos.length - 1]
+  await page.mouse.dblclick(p.cx, p.cy); await sleep(2500)
+  return true
+}
+
+const out = [] // { tour, chargement, reference }
+for (const c of violets) {
+  const code = c.cells[4], tour = c.cells[6]
+  const row = (await lireGrille()).filter(estChargement).find(r => r.cells[4] === code)
+  if (!row) { console.log(`${tour} : ligne introuvable, ignoré`); continue }
+  await page.mouse.click(row.xs[5] + 40, row.y + 8); await sleep(700)
+  await page.keyboard.press('Control+l'); await sleep(7000)
+  const seen = new Map()
+  const lire = async () => { let n = 0; for (const r of await lireGrille()) { if (r.cells[17] !== code || !/^\d{8,}$/.test(r.cells[5] || '')) continue; if (!seen.has(r.cells[5])) { seen.set(r.cells[5], r); n++ } } return n }
+  await lire()
+  // défilement de la liste des préparations jusqu'à ne plus rien trouver de nouveau
+  const first = [...seen.values()][0]
+  if (first) { let calme = 0; for (let i = 0; i < 40 && calme < 3; i++) { await page.mouse.move(first.xs[5] + 40, first.y + 10); await page.mouse.wheel(0, 500); await sleep(900); const n = await lire(); calme = n ? 0 : calme + 1 } }
+  const nonVal = [...seen.values()].filter(r => !(r.sigs[13] || '').includes(VALIDEE))
+  console.log(`${tour} (${code}) : ${seen.size} préparation(s), ${nonVal.length} non validée(s)`)
+  for (const r of nonVal) out.push({ jour_livraison: jourLiv, tour_code: tour, chargement: code, reference: r.cells[5], destinataire: r.cells[4] || null })
+  if (!seen.size) await shot(`chg-vide-${tour}`)
+  // retour à la liste des chargements
+  let ferme = false
+  for (let i = 0; i < 3 && !ferme; i++) { await quitter(); ferme = !(await lireGrille()).some(r => r.cells[17] === code) }
+  if (!ferme) { console.log('Fenêtre des préparations non fermée : arrêt par précaution'); await shot('chg-ferme'); break }
+}
+await browser.close()
+console.log(`${out.length} référence(s) non validée(s) :`, out.slice(0, 20).map(r => `${r.tour_code}:${r.reference}`).join(', '))
+if (DRY_RUN) { console.log('DRY_RUN : rien enregistré'); process.exit(0) }
+{ const { error } = await sb.from('reflex_prep_non_validees').delete().eq('jour_livraison', jourLiv); if (error) { console.log('Suppression impossible (migration supabase_migration_prep_non_validees.sql lancée ?) :', error.message); process.exit(1) } }
+for (let i = 0; i < out.length; i += 500) { const { error } = await sb.from('reflex_prep_non_validees').insert(out.slice(i, i + 500).map(r => ({ ...r, releve_at: new Date().toISOString() }))); if (error) { console.log('Enregistrement impossible :', error.message); process.exit(1) } }
+console.log(`Enregistré pour le ${jourLiv} : ${out.length} référence(s)`)
