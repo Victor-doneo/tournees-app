@@ -38,7 +38,16 @@ export default function ReflexNonValidees() {
   }
   useEffect(() => { charger() }, [])
 
-  const parTour = useMemo(() => { const m = new Map(); for (const r of rows) m.set(r.tour_code || '?', [...(m.get(r.tour_code || '?') || []), r]); return [...m] }, [rows])
+  const resultat = r => {
+    if (r.urbantz_statut === 'DELIVERED') return { txt: 'Livré (Urbantz)', livre: true }
+    if (!r.reflex_controle_at) return { txt: '—' }
+    if (r.reflex_statut !== 'receptionne') return { txt: 'NR', nr: true }
+    const st = stock[r.reference]
+    const emp = st && st.length ? st.map(s => s.emp).filter(Boolean).join(', ') : ''
+    return { txt: emp ? `${emp}${r.urbantz_client ? ` (${r.urbantz_client})` : ''}` : 'À trouver dans l’entrepôt' }
+  }
+  const [masquerLivres, setMasquerLivres] = useState(true)
+  const parTour = useMemo(() => { const m = new Map(); for (const r of rows.filter(r => !(masquerLivres && r.urbantz_statut === 'DELIVERED'))) m.set(r.tour_code || '?', [...(m.get(r.tour_code || '?') || []), r]); return [...m] }, [rows, masquerLivres])
   if (!loading && !err && !rows.length) return null
 
   return (
@@ -48,13 +57,15 @@ export default function ReflexNonValidees() {
           <div className="card-title">Références non validées dans REFLEX{jour ? ` — livraison du ${fr(jour)}` : ''}</div>
           <div style={{ fontSize: 12, color: 'var(--gray-400)', marginTop: 1 }}>Chargements à icône violette · {rows.length} référence(s){releve ? ` · relevé à ${new Date(releve).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Paris' })}` : ''}{stock.__jour ? ` · stock du ${stock.__jour.split('-').reverse().join('/')}` : ''}</div>
         </div>
+        <label style={{ fontSize: 12 }}><input type="checkbox" checked={masquerLivres} onChange={e => setMasquerLivres(e.target.checked)} /> Masquer les livrés</label>
+        <button className="btn btn-ghost btn-sm" onClick={() => { const t = parTour.map(([tour, l]) => `${tour} : ` + l.map(r => `${r.reference} - ${resultat(r).txt}`).join(', ')).join(' / '); navigator.clipboard?.writeText(t) }}>Copier</button>
         <button className="btn btn-ghost btn-sm" onClick={charger}><RefreshCw size={14} /> Actualiser</button>
       </div>
       {err && <div style={{ padding: 14, color: 'var(--red)' }}>{err}</div>}
       {loading ? <div className="loading-center" style={{ padding: 24 }}><div className="spinner dark" /></div> : (
         <div style={{ overflowX: 'auto' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
-            <thead><tr style={{ textAlign: 'left', color: 'var(--gray-500)', fontSize: 12 }}><th style={{ padding: '8px 16px' }}>Tournée</th><th>Référence</th><th>Réception REFLEX</th><th>Emplacement en stock</th></tr></thead>
+            <thead><tr style={{ textAlign: 'left', color: 'var(--gray-500)', fontSize: 12 }}><th style={{ padding: '8px 16px' }}>Tournée</th><th>Référence</th><th>Résultat</th><th>Urbantz</th><th>Emplacement en stock</th></tr></thead>
             <tbody>
               {parTour.flatMap(([tour, lst]) => lst.map((r, i) => {
                 const st = stock[r.reference]
@@ -62,7 +73,8 @@ export default function ReflexNonValidees() {
                   <tr key={r.id} style={{ borderTop: i === 0 ? '2px solid var(--gray-200, #e5e7eb)' : '1px solid var(--gray-100)' }}>
                     <td style={{ padding: '7px 16px', fontWeight: 600 }}>{i === 0 ? `${tour} (${lst.length})` : ''}</td>
                     <td><code>{r.reference}</code></td>
-                    <td>{!r.reflex_controle_at ? <span style={{ color: 'var(--gray-400)' }}>—</span> : r.reflex_statut === 'receptionne' ? <span style={{ color: '#059669' }}>Reçu{r.reflex_date ? ` le ${r.reflex_date}` : ''}</span> : <span style={{ color: '#dc2626', fontWeight: 600 }} title={r.reflex_statut === 'manquant' ? 'Réception avec manquant' : 'Aucune réception trouvée'}>NR</span>}</td>
+                    <td>{(() => { const x = resultat(r); return <span style={{ fontWeight: 600, color: x.nr ? '#dc2626' : x.livre ? '#059669' : undefined }}>{x.txt}</span> })()}</td>
+                    <td style={{ fontSize: 12 }}>{r.urbantz_statut ? `${r.urbantz_statut}${r.urbantz_date ? ' ' + r.urbantz_date : ''}` : '—'}</td>
                     <td>{st ? st.map((s, k) => <span key={k} style={{ marginRight: 10 }}><Boxes size={12} style={{ verticalAlign: -1 }} /> {s.emp || '—'}{s.qual ? ` (${s.qual})` : ''}</span>) : <span style={{ color: 'var(--gray-400)' }}>pas dans le stock</span>}</td>
                   </tr>
                 )

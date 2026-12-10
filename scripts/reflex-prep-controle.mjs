@@ -1,5 +1,5 @@
-// Contrôle REFLEX des références non validées (table reflex_prep_non_validees) : pour chaque référence, recherche dans Réceptions
-// (Référence réception = BP) -> statut : receptionne / manquant / introuvable, avec n° et date de la dernière réception.
+// Contrôle REFLEX des références non validées : réception = mouvement de ARTICLE_USER (Victor AMBLARD) dans « Recherche article new », daté >= dernier retour Urbantz.
+// Lancer APRÈS urbantz-prep-controle.mjs. Lecture seule dans REFLEX.
 // Lecture seule dans REFLEX. Env : REFLEX_USER, REFLEX_PASSWORD, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY ; facultatif DATE_LIV=aaaa-mm-jj (défaut : dernier jour relevé), DRY_RUN=1
 import { chromium } from 'playwright'
 import { createClient } from '@supabase/supabase-js'
@@ -152,30 +152,155 @@ async function closeResults() {
 }
 
 
+// ── Contrôle complémentaire : écran « Recherche article new » ─────────────────────────────
+// Si le BP remonte « manquant » / « introuvable » dans Réceptions, on cherche une ligne de
+// l'utilisateur ARTICLE_USER (par défaut « Victor AMBLARD ») dont la date est >= au jour de l'accusé de réception.
+const ARTICLE_USER = (process.env.ARTICLE_USER || 'Victor AMBLARD')
+const norm = t => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim()
+// Dates lues : j/m/aa, jj/mm/aa, jj/mm/aaaa (séparateurs / . -), aaaa-mm-jj -> clé aaaammjj
+const dateKeys = t => {
+  const x = String(t || ''), out = [], p2 = n => String(n).padStart(2, '0')
+  for (const m of x.matchAll(/(?<![\d\/.\-])(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4}|\d{2})(?![\d\/.\-])/g)) out.push((m[3].length === 2 ? '20' + m[3] : m[3]) + p2(m[2]) + p2(m[1]))
+  for (const m of x.matchAll(/(?<![\d\/.\-])(\d{4})-(\d{2})-(\d{2})(?![\d\/.\-])/g)) out.push(m[1] + m[2] + m[3])
+  return out
+}
+
+// Champs de saisie visibles (page + cadres), hors zone de recherche du menu (en haut à droite)
+async function visibleInputIds() {
+  const ids = []
+  for (const fr of page.frames()) {
+    const l = await fr.evaluate(() => [...document.querySelectorAll('input, textarea')].filter(i => { const r = i.getBoundingClientRect(); return i.getClientRects().length > 0 && r.width > 30 && !['hidden', 'checkbox', 'radio', 'button', 'submit', 'image'].includes(i.type) && !(r.y < 70 && r.x > window.innerWidth * 0.5) }).map(i => i.id || i.name || `${Math.round(i.getBoundingClientRect().x)}x${Math.round(i.getBoundingClientRect().y)}`)).catch(() => [])
+    ids.push(...l)
+  }
+  return ids
+}
+
+async function openArticleSearch() {
+  if ((await visibleInputIds()).length) return true
+  const base = new Set(await visibleInputIds())
+  const opened = async () => (await visibleInputIds()).some(id => !base.has(id))
+  const waitOpen = async (secs = 12) => { for (let i = 0; i < secs; i++) { if (await opened()) return true; await sleep(1000) } return false }
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    const boxId = await page.evaluate(() => { const c = [...document.querySelectorAll('input[type=text], input:not([type])')].filter(i => { const r = i.getBoundingClientRect(); return i.offsetParent !== null && r.y < 70 && r.x > window.innerWidth * 0.5 && r.width > 40 }).sort((a, b) => b.getBoundingClientRect().x - a.getBoundingClientRect().x)[0]; return c ? c.id || null : null })
+    if (!boxId) { console.log('  zone de recherche en haut à droite introuvable'); return false }
+    const inp = page.locator(`[id="${boxId}"]`)
+    await inp.click().catch(() => {}); await inp.fill('').catch(() => {}); await inp.type('Recherche article', { delay: 80 }).catch(() => {})
+    await sleep(2500)
+
+    // 1) Liste de suggestions déroulante sous la zone de recherche
+    const sugg = page.locator('.dijitComboBoxMenu .dijitMenuItem, .dijitMenuItem, [role=option]').filter({ visible: true })
+    const sTexts = await sugg.evaluateAll(els => els.map(e => e.textContent.trim().replace(/\s+/g, ' ').slice(0, 70))).catch(() => [])
+    console.log(`  suggestions (tentative ${attempt}) :`, JSON.stringify(sTexts.slice(0, 12)))
+    const idx = sTexts.findIndex(t => /article\s+new/i.test(t))
+    if (idx >= 0) {
+      const it = sugg.nth(idx)
+      await it.dblclick({ delay: 120 }).catch(() => {})
+      if (await waitOpen()) { await sleep(1000); return true }
+      await inp.click().catch(() => {}); await sleep(800)
+      await it.click().catch(() => {}); await sleep(400); await page.keyboard.press('Enter')
+      if (await waitOpen()) { await sleep(1000); return true }
+    }
+    // clavier : flèche bas jusqu'à l'entrée « article new » puis Entrée
+    await inp.click().catch(() => {}); await inp.fill('').catch(() => {}); await inp.type('Recherche article new', { delay: 80 }).catch(() => {})
+    await sleep(2000)
+    await page.keyboard.press('ArrowDown').catch(() => {}); await sleep(300); await page.keyboard.press('Enter').catch(() => {})
+    if (await waitOpen(8)) { await sleep(1000); return true }
+
+    // 2) Arborescence du menu
+    const tree = page.locator('.dijitTreeLabel', { hasText: /Recherche\s+Article\s+New/i }).filter({ visible: true })
+    const n = await tree.count()
+    for (let k = 0; k < n; k++) {
+      const it = tree.nth(k)
+      const b = await it.boundingBox().catch(() => null)
+      if (!b) continue
+      console.log(`  arborescence : « Recherche Article New » #${k} à (${Math.round(b.x)}, ${Math.round(b.y)}), tentative ${attempt}`)
+      await it.scrollIntoViewIfNeeded().catch(() => {})
+      const row = it.locator('xpath=ancestor-or-self::*[contains(@class,"dijitTreeRow")][1]')
+      const target = (await row.count()) ? row.first() : it
+      for (const mode of [1, 2, 3]) {
+        if (mode === 1) await target.dblclick({ delay: 120 }).catch(() => {})
+        else if (mode === 2) { await it.click().catch(() => {}); await sleep(400); await page.keyboard.press('Enter') }
+        else await it.dblclick({ delay: 250 }).catch(() => {})
+        if (await waitOpen(8)) { await sleep(1000); return true }
+      }
+    }
+    await shot(`article-ouverture-${attempt}`)
+    console.log(`  ouverture de Recherche Article New : tentative ${attempt} sans résultat ; champs visibles :`, JSON.stringify(await visibleInputIds()))
+  }
+  return false
+}
+
+// Retourne { found, date, rows } : found = une ligne de ARTICLE_USER datée >= minKey (aaaammjj)
+async function articleSearchCheck(bp, minKey) {
+  if (!(await openArticleSearch())) return { found: false, error: 'écran Recherche article new introuvable' }
+  // Champ de saisie : on cherche dans la page ET dans les cadres intégrés (iframes), en excluant la zone de recherche du menu
+  // (en haut à droite). On privilégie le champ dont le libellé (sur la même ligne) parle d'article / référence / code.
+  const scan = fr => fr.evaluate(() => {
+    const vis = e => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden'
+    const labs = [...document.querySelectorAll('div.a-outputtext, label, span')].filter(vis).filter(e => e.children.length === 0 && e.textContent.trim()).map(e => ({ t: e.textContent.trim(), r: e.getBoundingClientRect() }))
+    const inputs = [...document.querySelectorAll('input, textarea')].filter(i => vis(i) && !['hidden', 'checkbox', 'radio', 'button', 'submit', 'image'].includes(i.type))
+    return {
+      fields: inputs.map(i => {
+        const r = i.getBoundingClientRect()
+        const lab = labs.filter(l => Math.abs((l.r.y + l.r.height / 2) - (r.y + r.height / 2)) < 14 && l.r.x < r.x).sort((a, b) => b.r.x - a.r.x)[0]
+        return { id: i.id, name: i.name || '', x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), topRight: r.y < 70 && r.x > window.innerWidth * 0.5, label: lab ? lab.t : '', value: i.value || '' }
+      }),
+      texts: labs.slice(0, 30).map(l => l.t.slice(0, 40)),
+    }
+  }).catch(() => ({ fields: [], texts: [] }))
+  let target = null, diag = []
+  for (let attempt = 1; attempt <= 6 && !target; attempt++) {
+    diag = []
+    for (const fr of page.frames()) {
+      const res = await scan(fr)
+      diag.push({ frame: fr.url().slice(0, 80), fields: res.fields, texts: res.texts })
+      const cands = res.fields.filter(f => !f.topRight && f.w > 40 && f.x >= 0 && f.y >= 0) // hors champs cachés (coordonnées négatives)
+      const f = cands.find(f => /^BP\s+Article/i.test(f.label)) || cands.find(f => /article/i.test(f.label)) || cands.find(f => /r[ée]f[ée]rence|code|ean|gtin/i.test(f.label)) || cands[0]
+      if (f && !target) target = { fr, f }
+    }
+    if (!target) await sleep(2000)
+  }
+  console.log('  Recherche article : champs/textes visibles :', JSON.stringify(diag.map(d => ({ frame: d.frame, fields: d.fields.slice(0, 8), texts: d.texts.slice(0, 20) }))))
+  if (!target) { await shot(`article-champ-${bp}`); return { found: false, error: 'champ de saisie introuvable' } }
+  console.log(`  Recherche article : champ retenu « ${target.f.label || target.f.name || target.f.id} »`)
+  const input = target.f.id ? target.fr.locator(`[id="${target.f.id}"]`) : target.fr.locator('input').nth(0)
+  await input.click(); await input.fill(''); await input.type(bp)
+  await input.press('Enter').catch(() => {})
+  const ok = target.fr.locator('button.a-default-button, button', { hasText: /^(OK|Rechercher|Recherche|Valider)$/ }).filter({ visible: true }).last()
+  if (await ok.count()) await ok.dblclick().catch(() => {})
+  await sleep(3500)
+  const readAll = () => target.fr.evaluate(() => [...document.querySelectorAll('.dgrid-row')].filter(r => r.offsetParent !== null).map(r => [...r.querySelectorAll('td.dgrid-cell')].map(c => c.innerText.trim().replace(/\s+/g, ' '))))
+  let rows = await readAll()
+  for (let i = 0; i < 6 && !rows.length; i++) { await sleep(1500); rows = await readAll() }
+  const who = norm(ARTICLE_USER)
+  const mine = rows.filter(r => norm(r.join(' ')).includes(who))
+  // Entrée en stock : ligne « GEI » (mouvement d'entrée, sans utilisateur) = colis bien entré dans REFLEX, même sans ligne de ARTICLE_USER
+  const mine0 = rows.filter(r => /^GEI$/i.test((r[0] || '').trim()) || norm(r.join(' ')).includes(who))
+  const best = mine0.map(r => ({ r, key: dateKeys(r.join(' ')).sort().pop() || '' })).filter(x => x.key).sort((a, b) => a.key.localeCompare(b.key)).pop()
+  console.log('  lignes de ' + ARTICLE_USER + ' :', JSON.stringify(mine.slice(0, 6)))
+  if (!mine.length) console.log('  premières lignes :', JSON.stringify(rows.slice(0, 6)))
+  console.log(`  Recherche article ${bp} : ${rows.length} ligne(s), ${mine.length} de « ${ARTICLE_USER} », ${rows.filter(r => /^GEI$/i.test((r[0] || '').trim())).length} entrée(s) GEI${best ? `, plus récente ${best.key.slice(6)}/${best.key.slice(4, 6)}/${best.key.slice(0, 4)}` : ''}`)
+  if (!rows.length) await shot(`article-vide-${bp}`)
+  await closeResults()
+  if (best && best.key >= minKey) return { found: true, date: `${best.key.slice(6)}/${best.key.slice(4, 6)}/${best.key.slice(0, 4)}`, rows: rows.length }
+  return { found: false, rows: rows.length }
+}
+
+// minKey par référence : date du dernier retour / livraison impossible Urbantz (sinon 7 jours avant la livraison)
+const { data: urb } = await sb.from('reflex_prep_non_validees').select('reference, urbantz_retour_date, urbantz_date').eq('jour_livraison', jour)
+const defMin = new Date(new Date(`${jour}T12:00:00Z`).getTime() - 7 * 864e5).toISOString().slice(0, 10).replace(/-/g, '')
+const minOf = new Map((urb || []).map(r => [r.reference, String(r.urbantz_retour_date || '').replace(/-/g, '') || defMin]))
 const res = new Map()
 try {
   await login()
+  await openArticleSearch()
   for (const bp of bps) {
     try {
-      await openSelection()
-      await search(bp)
-      let cells = await readRows(bp)
-      for (let i = 0; i < 6 && !cells.length; i++) { await sleep(1500); cells = await readRows(bp) }
-      const toKey = d => (d || '').split('/').reverse().join('')
-      const dateOf = c => (c.find(x => /^\d{2}\/\d{2}\/\d{4}$/.test(x)) || '')
-      const rows = cells.filter(c => dateOf(c)).sort((a, b) => toKey(dateOf(a)).localeCompare(toKey(dateOf(b))))
-      const last = rows[rows.length - 1]
-      let statut = 'introuvable', reception = null, date = null
-      if (last) {
-        const r = last.findIndex(x => x === bp || x.includes(bp))
-        const manq = parseInt(last[r + 3]) || 0
-        statut = manq > 0 ? 'manquant' : 'receptionne'
-        reception = r > 0 ? last[r - 1] : null; date = dateOf(last)
-      }
-      for (const c of cells) console.log('   ligne :', JSON.stringify(c).slice(0, 600))
-      console.log(`${bp} : ${rows.length} ligne(s) -> ${statut}${reception ? ` (réception ${reception}, ${date})` : ''}`)
-      res.set(bp, { reflex_statut: statut, reflex_reception: reception, reflex_date: date })
-      await closeResults()
+      const minKey = minOf.get(bp) || defMin
+      const r = await articleSearchCheck(bp, minKey)
+      if (r.error) { console.log(`${bp} : contrôle impossible (${r.error})`); continue }
+      console.log(`${bp} : ${r.found ? 'REÇU (mouvement ' + ARTICLE_USER + ' le ' + r.date + ')' : 'NR (aucun mouvement ≥ ' + minKey + ')'}`)
+      res.set(bp, { reflex_statut: r.found ? 'receptionne' : 'nr', reflex_reception: null, reflex_date: r.date || null })
     } catch (e) { console.log(`${bp} : erreur ${e.message}`); await shot(`erreur-${bp}`); await closeResults() }
   }
 } finally { await browser.close().catch(() => {}) }
