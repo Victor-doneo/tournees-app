@@ -11,7 +11,7 @@ if (!jour) { const { data } = await sb.from('reflex_prep_non_validees').select('
 if (!jour) { console.log('Aucune référence non validée en base : rien à contrôler'); process.exit(0) }
 const { data: refs, error: re } = await sb.from('reflex_prep_non_validees').select('id, reference').eq('jour_livraison', jour)
 if (re) { console.log('Lecture impossible (migration à jour ?) :', re.message); process.exit(1) }
-const bps = [...new Set((refs || []).map(r => r.reference))]
+const bps = [...new Set((refs || []).map(r => r.reference))].filter(b => !process.env.BPS || process.env.BPS.split(',').includes(b))
 console.log(`${bps.length} référence(s) à contrôler pour la livraison du ${jour}`)
 if (!bps.length) process.exit(0)
 
@@ -172,6 +172,7 @@ try {
         statut = manq > 0 ? 'manquant' : 'receptionne'
         reception = r > 0 ? last[r - 1] : null; date = dateOf(last)
       }
+      for (const c of cells) console.log('   ligne :', JSON.stringify(c).slice(0, 600))
       console.log(`${bp} : ${rows.length} ligne(s) -> ${statut}${reception ? ` (réception ${reception}, ${date})` : ''}`)
       res.set(bp, { reflex_statut: statut, reflex_reception: reception, reflex_date: date })
       await closeResults()
