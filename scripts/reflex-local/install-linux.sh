@@ -114,7 +114,7 @@ curl -fsSL "https://raw.githubusercontent.com/Victor-doneo/tournees-app/main/scr
 node --env-file=.env reflex-lignes-manquants.mjs
 RUN8
 chmod +x "$DIR/run-manquants.sh"; chown "$USER_SVC":"$USER_SVC" "$DIR/run-manquants.sh"
-# Urbantz : lecture des retours (toutes les 20 min, 10h-20h45) et des heures (10h-15h), en doublon fiable des workflows GitHub (retardés/sautés par GitHub). Même verrou ; les scripts sont idempotents.
+# Urbantz : lecture des retours (toutes les 20 min, 10h-23h) et des heures (10h-15h), en doublon fiable des workflows GitHub (retardés/sautés par GitHub). Même verrou ; les scripts sont idempotents.
 for J in retours import; do
 cat > "$DIR/run-urbantz-$J.sh" <<RUN5
 #!/usr/bin/env bash
@@ -147,7 +147,8 @@ SHELL=/bin/bash
 1-59/3 7-19 * * 1-6 $USER_SVC $DIR/run-groupages.sh >> /var/log/superflash-reflex.log 2>&1
 2-59/3 7-19 * * 1-6 $USER_SVC $DIR/run-kizeo.sh >> /var/log/superflash-reflex.log 2>&1
 30,33 10 * * 1-6 $USER_SVC $DIR/run-eta.sh >> /var/log/superflash-reflex.log 2>&1
-7,27,47 10-20 * * 1-6 $USER_SVC $DIR/run-urbantz-retours.sh >> /var/log/superflash-reflex.log 2>&1
+7,27,47 10-22 * * 1-6 $USER_SVC $DIR/run-urbantz-retours.sh >> /var/log/superflash-reflex.log 2>&1
+0 23 * * 1-6 $USER_SVC $DIR/run-urbantz-retours.sh >> /var/log/superflash-reflex.log 2>&1
 12,42 10-14 * * 1-6 $USER_SVC $DIR/run-urbantz-import.sh >> /var/log/superflash-reflex.log 2>&1
 */2 10-20 * * 1-6 $USER_SVC $DIR/run-urbantz-maj.sh >> /var/log/superflash-reflex.log 2>&1
 */3 6-23 * * 1-6 $USER_SVC $DIR/run-stock.sh >> /var/log/superflash-reflex.log 2>&1

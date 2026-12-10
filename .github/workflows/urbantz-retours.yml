@@ -1,4 +1,4 @@
-name: Colis à retourner Urbantz (10h-20h45)
+name: Colis à retourner Urbantz (10h-23h)
 on:
   schedule:
     - cron: '0,30 8-18 * * 1-6'   # été (UTC+2) : le script ne travaille que de 10h à 20h45, heure de Paris
