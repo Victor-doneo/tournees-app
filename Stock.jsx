@@ -85,6 +85,7 @@ export default function Stock() {
     if (refs.has(e.replace(/\s+/g, ''))) return true
     return e.split(/[^A-Z0-9]+/).filter(Boolean).some(w => refs.has(w))
   }
+  const client = r => String(r.reference || '').trim().startsWith('51') ? 'CDISCOUNT' : 'EXTERNE'
   const qualite = r => {
     const k = (r.extra?.qualite || '').trim() || '—'
     return (k === 'LIV' || k === 'REP') && estTournee(r.emplacement) ? 'Planifié' : k
@@ -96,9 +97,9 @@ export default function Stock() {
   }, [rows, refs])
   const shown = useMemo(() => {
     const k = q.trim().toUpperCase()
-    const val = r => tri.k === 'qualite' ? qualite(r) : tri.k === 'quantite' ? Number(r.quantite) || 0 : String(r[tri.k] ?? '')
+    const val = r => tri.k === 'qualite' ? qualite(r) : tri.k === 'client' ? client(r) : tri.k === 'quantite' ? Number(r.quantite) || 0 : String(r[tri.k] ?? '')
     const cmp = (a, b) => { const x = val(a), y = val(b); return typeof x === 'number' ? x - y : x.localeCompare(y, 'fr', { numeric: true, sensitivity: 'base' }) }
-    return rows.filter(r => (!qual || qualite(r) === qual) && (!k || `${r.reference || ''} ${r.designation || ''} ${r.emplacement || ''} ${qualite(r)}`.toUpperCase().includes(k)))
+    return rows.filter(r => (!qual || qualite(r) === qual) && (!k || `${r.reference || ''} ${r.designation || ''} ${r.emplacement || ''} ${qualite(r)} ${client(r)}`.toUpperCase().includes(k)))
       .sort((a, b) => tri.sens * cmp(a, b) || String(a.reference ?? '').localeCompare(String(b.reference ?? ''), 'fr', { numeric: true }))
   }, [rows, q, qual, refs, tri])
   const total = useMemo(() => shown.reduce((s, r) => s + (Number(r.quantite) || 0), 0), [shown])
@@ -107,7 +108,7 @@ export default function Stock() {
 
   const exportCsv = () => {
     const esc = v => `"${String(v ?? '').replace(/"/g, '""')}"`
-    const csv = ['Référence;Désignation;Qualité;Quantité;Emplacement;Date de réception', ...shown.map(r => [r.reference, r.designation, qualite(r), r.quantite, r.emplacement, r.extra?.date_reception].map(esc).join(';'))].join('\n')
+    const csv = ['Référence;Client;Désignation;Qualité;Quantité;Emplacement;Date de réception', ...shown.map(r => [r.reference, client(r), r.designation, qualite(r), r.quantite, r.emplacement, r.extra?.date_reception].map(esc).join(';'))].join('\n')
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' })); a.download = `stock-${jour}.csv`; a.click()
   }
 
@@ -153,17 +154,17 @@ export default function Stock() {
               <div style={{ overflowX: 'auto' }}>
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
                   <thead><tr style={{ textAlign: 'left', color: 'var(--gray-500)', fontSize: 12 }}>
-                    {[['reference', 'Référence', { padding: '8px 16px' }], ['designation', 'Désignation', {}], ['qualite', 'Qualité', {}], ['quantite', 'Quantité', { textAlign: 'right' }], ['emplacement', 'Emplacement', { padding: '0 16px' }]].map(([k, l, st]) =>
+                    {[['reference', 'Référence', { padding: '8px 16px' }], ['client', 'Client', {}], ['designation', 'Désignation', {}], ['qualite', 'Qualité', {}], ['quantite', 'Quantité', { textAlign: 'right' }], ['emplacement', 'Emplacement', { padding: '0 16px' }]].map(([k, l, st]) =>
                       <th key={k} style={{ ...st, cursor: 'pointer', userSelect: 'none' }} onClick={() => setTri(t => ({ k, sens: t.k === k ? -t.sens : 1 }))}>{l}{tri.k === k ? (tri.sens === 1 ? ' ▲' : ' ▼') : ''}</th>)}
                   </tr></thead>
                   <tbody>
                     {shown.slice(0, 1000).map((r, i) => (
                       <tr key={i} style={{ borderTop: '1px solid var(--gray-100)' }}>
-                        <td style={{ padding: '7px 16px', fontWeight: 600 }}>{r.reference}</td><td>{r.designation}</td><td>{qualite(r)}</td>
+                        <td style={{ padding: '7px 16px', fontWeight: 600 }}>{r.reference}</td><td>{client(r)}</td><td>{r.designation}</td><td>{qualite(r)}</td>
                         <td style={{ textAlign: 'right' }}>{r.quantite ?? ''}</td><td style={{ padding: '0 16px' }}>{r.emplacement}</td>
                       </tr>
                     ))}
-                    <tr style={{ borderTop: '2px solid var(--gray-200, #e5e7eb)', fontWeight: 700 }}><td style={{ padding: '8px 16px' }}>Total ({shown.length} lignes)</td><td /><td /><td style={{ textAlign: 'right' }}>{total}</td><td /></tr>
+                    <tr style={{ borderTop: '2px solid var(--gray-200, #e5e7eb)', fontWeight: 700 }}><td style={{ padding: '8px 16px' }}>Total ({shown.length} lignes)</td><td /><td /><td /><td style={{ textAlign: 'right' }}>{total}</td><td /></tr>
                   </tbody>
                 </table>
                 {shown.length > 1000 && <div style={{ padding: 10, fontSize: 12, color: 'var(--gray-400)' }}>Affichage limité aux 1 000 premières lignes : affine la recherche ou exporte en CSV.</div>}
