@@ -152,7 +152,14 @@ const fermerPreparations = async code => {
 const out = [] // { tour, chargement, reference }
 for (const c of violets) {
   const code = c.cells[4], tour = c.cells[6]
-  const row = (await lireGrille()).filter(estChargement).find(r => r.cells[4] === code)
+  let row = (await lireGrille()).filter(estChargement).find(r => r.cells[4] === code)
+  // La grille des chargements défile : on fait défiler jusqu'à ce que la ligne soit dans la zone visible (sinon le clic tombe hors écran)
+  const vh = await page.evaluate(() => window.innerHeight)
+  for (let i = 0; i < 25 && row && (row.y > vh - 160 || row.y < 160); i++) {
+    await page.mouse.move(row.xs[5] + 40, Math.min(Math.max(row.y, 250), vh - 200))
+    await page.mouse.wheel(0, row.y > vh - 160 ? 300 : -300); await sleep(700)
+    row = (await lireGrille()).filter(estChargement).find(r => r.cells[4] === code)
+  }
   if (!row) { console.log(`${tour} : ligne introuvable, ignoré`); continue }
   await page.mouse.click(row.xs[5] + 40, row.y + 8); await sleep(700)
   await page.keyboard.press('Control+l'); await sleep(7000)
