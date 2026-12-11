@@ -87,8 +87,10 @@ const diag = await page.evaluate(() => {
 console.log('Structure de la page :', JSON.stringify(diag, null, 1))
 if (true) {
   const d = page.locator('input[type=text]').filter({ visible: true }).filter({ hasNot: page.locator('x') })
-  const cible = await page.evaluate(() => { const i = [...document.querySelectorAll('input')].find(x => x.offsetParent !== null && /\d{2}\/\d{2}\/\d{2}/.test(x.value || '')); return i ? i.id : null })
-  if (cible) { const f = page.locator(`[id="${cible}"]`); await f.click(); await f.fill(dateLiv); await f.press('Enter'); await sleep(5000); console.log('Date saisie :', dateLiv) } else console.log('Champ date introuvable')
+  const trouveDate = () => page.evaluate(() => { const i = [...document.querySelectorAll('input')].find(x => x.offsetParent !== null && /\d{1,2}\/\d{1,2}\/\d{2}/.test(x.value || '')); return i ? i.id : null })
+  let cible = await trouveDate()
+  for (let i = 0; i < 20 && !cible; i++) { await sleep(1500); cible = await trouveDate() } // écran lent : attente jusqu'à 30 s
+  if (cible) { const f = page.locator(`[id="${cible}"]`); await f.click(); await f.fill(dateLiv); await f.press('Enter'); await sleep(5000); console.log('Date saisie :', dateLiv) } else { console.log('Champ date introuvable : arrêt (rien enregistré)'); await shot('chg-date'); await browser.close(); process.exit(1) }
 }
 // Lecture de la grille : texte de chaque cellule + « signature » de l'icône située dans les cellules vides (élément au centre de la cellule)
 const lireGrille = () => page.evaluate(() => {
