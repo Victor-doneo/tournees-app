@@ -166,6 +166,7 @@ for (const c of violets.filter(c => !process.env.TOURS || process.env.TOURS.spli
   const seen = new Map()
   const lire = async () => { let n = 0; for (const r of await lireGrille()) { if (r.cells[17] !== code || !/^\d{8,}$/.test(r.cells[5] || '')) continue; if (!seen.has(r.cells[5])) { seen.set(r.cells[5], r); n++ } } return n }
   await lire()
+  for (let i = 0; i < 8 && !seen.size; i++) { await sleep(3000); await lire() } // liste lente à s'afficher : on attend jusqu'à 24 s de plus
   // défilement de la liste des préparations jusqu'à ne plus rien trouver de nouveau
   const first = [...seen.values()][0]
   if (first) { let calme = 0; for (let i = 0; i < 40 && calme < 3; i++) { await page.mouse.move(first.xs[5] + 40, first.y + 10); await page.mouse.wheel(0, 500); await sleep(900); const n = await lire(); calme = n ? 0 : calme + 1 } }
@@ -174,6 +175,7 @@ for (const c of violets.filter(c => !process.env.TOURS || process.env.TOURS.spli
   for (const r of nonVal) out.push({ jour_livraison: jourLiv, tour_code: tour, chargement: code, reference: r.cells[5], destinataire: r.cells[4] || null })
   if (!seen.size) {
     await shot(`chg-vide-${tour}`)
+    console.log(`  DIAG ${tour} ligne du chargement :`, JSON.stringify(row.cells.map(x => String(x).slice(0, 20))))
     const titres = await page.evaluate(() => [...document.querySelectorAll('.dijitDialogTitle, .a-window-title, [class*=title]')].filter(e => e.offsetParent !== null).map(e => e.textContent.trim().slice(0, 50)).filter(Boolean).slice(0, 8))
     const gl = await lireGrille()
     console.log(`  DIAG ${tour} : clic à (${Math.round(row.xs[5] + 40)}, ${Math.round(row.y + 8)}) ; titres visibles : ${JSON.stringify(titres)} ; ${gl.length} lignes lues`)
