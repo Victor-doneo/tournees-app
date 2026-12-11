@@ -150,7 +150,7 @@ const fermerPreparations = async code => {
 }
 
 const out = [] // { tour, chargement, reference }
-for (const c of violets) {
+for (const c of violets.filter(c => !process.env.TOURS || process.env.TOURS.split(',').includes(c.cells[6]))) {
   const code = c.cells[4], tour = c.cells[6]
   let row = (await lireGrille()).filter(estChargement).find(r => r.cells[4] === code)
   // La grille des chargements défile : on fait défiler jusqu'à ce que la ligne soit dans la zone visible (sinon le clic tombe hors écran)
@@ -172,7 +172,14 @@ for (const c of violets) {
   const nonVal = [...seen.values()].filter(r => !(r.sigs[13] || '').includes(VALIDEE))
   console.log(`${tour} (${code}) : ${seen.size} préparation(s), ${nonVal.length} non validée(s)`)
   for (const r of nonVal) out.push({ jour_livraison: jourLiv, tour_code: tour, chargement: code, reference: r.cells[5], destinataire: r.cells[4] || null })
-  if (!seen.size) await shot(`chg-vide-${tour}`)
+  if (!seen.size) {
+    await shot(`chg-vide-${tour}`)
+    const titres = await page.evaluate(() => [...document.querySelectorAll('.dijitDialogTitle, .a-window-title, [class*=title]')].filter(e => e.offsetParent !== null).map(e => e.textContent.trim().slice(0, 50)).filter(Boolean).slice(0, 8))
+    const gl = await lireGrille()
+    console.log(`  DIAG ${tour} : clic à (${Math.round(row.xs[5] + 40)}, ${Math.round(row.y + 8)}) ; titres visibles : ${JSON.stringify(titres)} ; ${gl.length} lignes lues`)
+    for (const r of gl.filter(r => !estChargement(r)).slice(0, 4)) console.log('  DIAG ligne :', JSON.stringify(r.cells.map(x => String(x).slice(0, 18))))
+    for (const r of gl.filter(estChargement).slice(0, 2)) console.log('  DIAG chargement :', JSON.stringify(r.cells.map(x => String(x).slice(0, 18))), 'y=', r.y)
+  }
   // retour à la liste des chargements
   const comment = await fermerPreparations(code)
   if (!comment) { console.log('Fenêtre des préparations non fermée : arrêt par précaution'); await shot('chg-ferme'); break }
