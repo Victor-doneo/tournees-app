@@ -165,14 +165,14 @@ for (const c of violets.filter(c => !process.env.TOURS || process.env.TOURS.spli
   }
   if (!row) { console.log(`${tour} : ligne introuvable, ignoré`); continue }
   await page.mouse.click(row.xs[5] + 40, row.y + 8); await sleep(700)
-  await page.keyboard.press('Control+l'); await sleep(7000)
+  await page.keyboard.press('Control+l'); await sleep(1500)
   const seen = new Map()
   const lire = async () => { let n = 0; for (const r of await lireGrille()) { if (r.cells[17] !== code || !/^\d{8,}$/.test(r.cells[5] || '')) continue; if (!seen.has(r.cells[5])) { seen.set(r.cells[5], r); n++ } } return n }
   await lire()
-  for (let i = 0; i < 8 && !seen.size; i++) { await sleep(3000); await lire() } // liste lente à s'afficher : on attend jusqu'à 24 s de plus
+  for (let i = 0; i < 14 && !seen.size; i++) { await sleep(700); await lire() } // dès que la liste s'affiche on continue (max ~10 s) // liste lente à s'afficher : on attend jusqu'à 24 s de plus
   // défilement de la liste des préparations jusqu'à ne plus rien trouver de nouveau
   const first = [...seen.values()][0]
-  if (first) { let calme = 0; for (let i = 0; i < 40 && calme < 3; i++) { await page.mouse.move(first.xs[5] + 40, first.y + 10); await page.mouse.wheel(0, 500); await sleep(900); const n = await lire(); calme = n ? 0 : calme + 1 } }
+  if (first) { let calme = 0; for (let i = 0; i < 40 && calme < 2; i++) { await page.mouse.move(first.xs[5] + 40, first.y + 10); await page.mouse.wheel(0, 700); await sleep(450); const n = await lire(); calme = n ? 0 : calme + 1 } }
   const nonVal = [...seen.values()].filter(r => !(r.sigs[13] || '').includes(VALIDEE))
   console.log(`${tour} (${code}) : ${seen.size} préparation(s), ${nonVal.length} non validée(s)`)
   for (const r of nonVal) out.push({ jour_livraison: jourLiv, tour_code: tour, chargement: code, reference: r.cells[5], destinataire: r.cells[4] || null })
