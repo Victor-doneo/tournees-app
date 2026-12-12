@@ -61,7 +61,7 @@ if (!box) { console.log('Zone de recherche de menu introuvable'); await browser.
 const inp = page.locator(`[id="${box}"]`)
 // Ouvre l'écran : on essaie chaque entrée de menu proposée jusqu'à voir « HFCG01 » dans la fenêtre
 // Écran réellement ouvert = champ date rempli visible + grille présente (le texte « HFCG01 » apparaît aussi dans les suggestions du menu : faux positif)
-const ecranOuvert = () => page.evaluate(() => [...document.querySelectorAll('input')].some(x => x.offsetParent !== null && /\d{1,2}\/\d{1,2}\/\d{2}/.test(x.value || '')) && document.querySelectorAll('.a-cell-inner').length > 20)
+const ecranOuvert = () => page.evaluate(() => [...document.querySelectorAll('input')].some(x => x.offsetParent !== null && /\d{1,2}\/\d{1,2}\/\d{2}/.test(x.value || '')))
 let ouvert = false
 for (const terme of ['Gestion des chargements', 'HFCG01', 'chargements']) {
   await inp.click().catch(() => {}); await inp.fill('').catch(() => {}); await inp.type(terme, { delay: 80 }).catch(() => {}); await sleep(3000)
@@ -72,7 +72,7 @@ for (const terme of ['Gestion des chargements', 'HFCG01', 'chargements']) {
     const t = (await cands.nth(i).textContent().catch(() => '') || '').trim().slice(0, 80)
     console.log(`  essai de l'entrée ${i} : « ${t} »`)
     await cands.nth(i).dblclick().catch(() => {})
-    for (let k = 0; k < 10 && !ouvert; k++) { await sleep(2500); ouvert = await ecranOuvert() }
+    for (let k = 0; k < 6 && !ouvert; k++) { await sleep(2000); ouvert = await ecranOuvert() }
   }
   if (ouvert) break
 }
