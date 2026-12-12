@@ -10,6 +10,7 @@ export default function ReflexNonValidees() {
   const [jour, setJour] = useState('')
   const [stock, setStock] = useState({})
   const [releve, setReleve] = useState('')
+  const [refs, setRefs] = useState([])
   const [err, setErr] = useState('')
   const [loading, setLoading] = useState(true)
 
@@ -36,7 +37,14 @@ export default function ReflexNonValidees() {
     }
     setStock(m); setLoading(false)
   }
-  useEffect(() => { charger() }, [])
+  useEffect(() => { charger(); supabase.from('tours_references').select('name, name_supplier, urbantz_alias').then(({ data }) => setRefs(data || [])) }, [])
+  const norm = x => String(x || '').toUpperCase().replace(/\s+/g, '')
+  // Code REFLEX (ex. SLE2) -> code de la tournée dans Superflash (ex. SOL2) via nom, fournisseur ou alias
+  const codeSf = code => {
+    const c = norm(code); if (!c) return code
+    const hit = refs.find(r => norm(r.name) === c) || refs.find(r => norm(r.name_supplier) === c) || refs.find(r => String(r.urbantz_alias || '').split(/[,;\s]+/).some(a => norm(a) === c))
+    return hit ? hit.name : code
+  }
 
   const resultat = r => {
     if (r.urbantz_statut === 'DELIVERED') return { txt: 'Livré (Urbantz)', livre: true }
@@ -58,7 +66,7 @@ export default function ReflexNonValidees() {
           <div style={{ fontSize: 12, color: 'var(--gray-400)', marginTop: 1 }}>Chargements à icône violette · {rows.length} référence(s){releve ? ` · relevé à ${new Date(releve).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Paris' })}` : ''}{stock.__jour ? ` · stock du ${stock.__jour.split('-').reverse().join('/')}` : ''}</div>
         </div>
         <label style={{ fontSize: 12 }}><input type="checkbox" checked={masquerLivres} onChange={e => setMasquerLivres(e.target.checked)} /> Masquer les livrés</label>
-        <button className="btn btn-ghost btn-sm" onClick={() => { const t = parTour.map(([tour, l]) => `${tour} : ` + l.map(r => `${r.reference} - ${resultat(r).txt}`).join(', ')).join(' / '); navigator.clipboard?.writeText(t) }}>Copier</button>
+        <button className="btn btn-ghost btn-sm" onClick={() => { const t = parTour.map(([tour, l]) => `${codeSf(tour)} : ` + l.map(r => `${r.reference} - ${resultat(r).txt}`).join(', ')).join(' / '); navigator.clipboard?.writeText(t) }}>Copier</button>
         <button className="btn btn-ghost btn-sm" onClick={charger}><RefreshCw size={14} /> Actualiser</button>
       </div>
       {err && <div style={{ padding: 14, color: 'var(--red)' }}>{err}</div>}
@@ -71,7 +79,7 @@ export default function ReflexNonValidees() {
                 const st = stock[r.reference]
                 return (
                   <tr key={r.id} style={{ borderTop: i === 0 ? '2px solid var(--gray-200, #e5e7eb)' : '1px solid var(--gray-100)' }}>
-                    <td style={{ padding: '7px 16px', fontWeight: 600 }}>{i === 0 ? `${tour} (${lst.length})` : ''}</td>
+                    <td style={{ padding: '7px 16px', fontWeight: 600 }}>{i === 0 ? `${codeSf(tour)}${codeSf(tour) !== tour ? ` (${tour})` : ''} · ${lst.length}` : ''}</td>
                     <td><code>{r.reference}</code></td>
                     <td>{(() => { const x = resultat(r); return <span style={{ fontWeight: 600, color: x.nr ? '#dc2626' : x.livre ? '#059669' : undefined }}>{x.txt}</span> })()}</td>
                     <td style={{ fontSize: 12 }}>{r.urbantz_statut ? `${r.urbantz_statut}${r.urbantz_date ? ' ' + r.urbantz_date : ''}` : '—'}</td>
