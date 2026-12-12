@@ -157,14 +157,14 @@ for (const c of violets.filter(c => !process.env.TOURS || process.env.TOURS.spli
   const code = c.cells[4], tour = c.cells[6]
   let row = (await lireGrille()).filter(estChargement).find(r => r.cells[4] === code)
   // La grille des chargements défile : on fait défiler jusqu'à ce que la ligne soit dans la zone visible (sinon le clic tombe hors écran)
-  const vh = await page.evaluate(() => window.innerHeight)
-  for (let i = 0; i < 25 && row && (row.y > vh - 160 || row.y < 160); i++) {
-    await page.mouse.move(row.xs[5] + 40, Math.min(Math.max(row.y, 250), vh - 200))
-    await page.mouse.wheel(0, row.y > vh - 160 ? 300 : -300); await sleep(700)
+  // Zone visible de la grille des chargements : environ y 230 à 640 (les lignes plus bas existent dans la page mais ne sont pas cliquables)
+  for (let i = 0; i < 40 && row && (row.y > 620 || row.y < 215); i++) {
+    await page.mouse.move(366, 420)
+    await page.mouse.wheel(0, row.y > 620 ? Math.min(400, row.y - 400) : -300); await sleep(600)
     row = (await lireGrille()).filter(estChargement).find(r => r.cells[4] === code)
   }
   if (!row) { console.log(`${tour} : ligne introuvable, ignoré`); continue }
-  await page.mouse.click(row.xs[5] + 40, row.y + 8); await sleep(700)
+  await page.mouse.click(Math.min(row.xs[5] + 40, 900), row.y + 8); await sleep(700)
   await page.keyboard.press('Control+l'); await sleep(1500)
   const seen = new Map()
   const lire = async () => { let n = 0; for (const r of await lireGrille()) { if (r.cells[17] !== code || !/^\d{8,}$/.test(r.cells[5] || '')) continue; if (!seen.has(r.cells[5])) { seen.set(r.cells[5], r); n++ } } return n }
