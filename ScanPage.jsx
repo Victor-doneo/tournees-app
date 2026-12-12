@@ -2,7 +2,8 @@ import { useEffect, useState, useRef, useCallback } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { supabase } from './supabase'
 import { useAuth } from './AuthContext'
-import { ArrowLeft, Package, CheckCircle, Wifi, WifiOff, Keyboard, AlertTriangle } from 'lucide-react'
+import { ArrowLeft, Package, CheckCircle, Wifi, WifiOff, Keyboard, AlertTriangle, Camera } from 'lucide-react'
+import CameraScanner from './CameraScanner'
 
 const POPUP_DURATION = 2500
 
@@ -29,6 +30,7 @@ export default function ScanPage() {
   const [tour, setTour] = useState(null)
   const [loading, setLoading] = useState(true)
   const [popup, setPopup] = useState(null)
+  const [camOpen, setCamOpen] = useState(false)
   const [manualInput, setManualInput] = useState('')
   const [manualMode, setManualMode] = useState(false)
   const [online, setOnline] = useState(navigator.onLine)
@@ -271,6 +273,7 @@ export default function ScanPage() {
         inputMode="none" tabIndex={-1} aria-hidden="true"
       />
 
+      {camOpen && <CameraScanner onScan={processScan} onClose={() => setCamOpen(false)} />}
       {popup && (
         <div className={'scan-overlay ' + SCAN_RESULTS[popup.type].cls}>
           <div style={{ fontSize: 24, flexShrink: 0 }}>{SCAN_RESULTS[popup.type].icon}</div>
@@ -298,6 +301,11 @@ export default function ScanPage() {
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
           {online ? <Wifi size={13} color="var(--green)" /> : <WifiOff size={13} color="var(--red)" />}
+          {activeTab === 'scan' && (
+            <button className="btn btn-sm btn-secondary" style={{ padding: '5px 8px' }} onClick={() => setCamOpen(true)} title="Scanner avec la caméra du téléphone">
+              <Camera size={14} />
+            </button>
+          )}
           {activeTab === 'scan' && (
             <button
               className={'btn btn-sm ' + (manualMode ? 'btn-primary' : 'btn-secondary')}
