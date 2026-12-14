@@ -185,6 +185,10 @@ for (const c of violets.filter(c => !process.env.TOURS || process.env.TOURS.spli
   // défilement de la liste des préparations jusqu'à ne plus rien trouver de nouveau
   const first = [...seen.values()][0]
   if (first) { let calme = 0; for (let i = 0; i < 40 && calme < 2; i++) { await page.mouse.move(first.xs[5] + 40, first.y + 10); await page.mouse.wheel(0, 700); await sleep(450); const n = await lire(); calme = n ? 0 : calme + 1 } }
+  if (process.env.DUMP) {
+    const mark = new Set(String(process.env.MARK || '').split(','))
+    for (const r of seen.values()) console.log(`  DUMP ${tour} ${mark.has(r.cells[5]) ? '*' : ' '} ${r.cells[5]} | cells[6..16]=${JSON.stringify(r.cells.slice(6, 17).map(x => String(x).slice(0, 14)))} | sigs[10..16]=${JSON.stringify(r.sigs.slice(10, 17).map(x => (x || '').slice(-10)))}`)
+  }
   const nonVal = [...seen.values()].filter(r => !(r.sigs[13] || '').includes(VALIDEE))
   console.log(`${tour} (${code}) : ${seen.size} préparation(s), ${nonVal.length} non validée(s)`)
   for (const r of nonVal) out.push({ jour_livraison: jourLiv, tour_code: tour, chargement: code, reference: r.cells[5], destinataire: r.cells[4] || null })
