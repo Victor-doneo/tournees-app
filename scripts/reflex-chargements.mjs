@@ -163,6 +163,18 @@ for (const c of violets.filter(c => !process.env.TOURS || process.env.TOURS.spli
     await page.mouse.wheel(0, row.y > 620 ? Math.min(400, row.y - 400) : -300); await sleep(600)
     row = (await lireGrille()).filter(estChargement).find(r => r.cells[4] === code)
   }
+  // Ligne absente de la partie affichée de la grille : on remonte tout en haut puis on redescend jusqu'à la trouver
+  if (!row) {
+    await page.mouse.move(366, 420); await page.mouse.wheel(0, -20000); await sleep(800)
+    for (let i = 0; i < 40 && !row; i++) {
+      row = (await lireGrille()).filter(estChargement).find(r => r.cells[4] === code)
+      if (!row) { await page.mouse.wheel(0, 300); await sleep(500) }
+    }
+    for (let i = 0; i < 40 && row && (row.y > 620 || row.y < 215); i++) {
+      await page.mouse.move(366, 420); await page.mouse.wheel(0, row.y > 620 ? Math.min(400, row.y - 400) : -300); await sleep(600)
+      row = (await lireGrille()).filter(estChargement).find(r => r.cells[4] === code)
+    }
+  }
   if (!row) { console.log(`${tour} : ligne introuvable, ignoré`); continue }
   await page.mouse.click(Math.min(row.xs[5] + 40, 900), row.y + 8); await sleep(700)
   await page.keyboard.press('Control+l'); await sleep(1500)
