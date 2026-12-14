@@ -114,7 +114,7 @@ const lireGrille = () => page.evaluate(() => {
 
 const g = await lireGrille()
 const estChargement = r => /^\d{6}$/.test(r.cells[4] || '') && /^ta830camion/i.test(r.cells[5] || '')
-const chg = g.filter(estChargement)
+const chg = [...new Map(g.filter(estChargement).map(r => [r.cells[4], r])).values()] // un seul chargement par code (la grille peut afficher des lignes en double)
 console.log(`Chargements du ${dateLiv} : ${chg.length}`)
 if (chg.length < 5) { console.log('Trop peu de chargements lus : arrêt (rien enregistré)'); await shot('chg-peu'); await browser.close(); process.exit(1) }
 const parSig = new Map(); for (const r of chg) { const k = (r.sigs[10] || '(vide)').slice(0, 40); parSig.set(k, (parSig.get(k) || 0) + 1) }
@@ -191,6 +191,7 @@ for (const c of violets.filter(c => !process.env.TOURS || process.env.TOURS.spli
   console.log(`  fenêtre des préparations fermée (${comment})`)
 }
 await browser.close()
+{ const u = new Map(); for (const r of out) u.set(r.chargement + '|' + r.reference, r); if (u.size !== out.length) console.log(`Doublons retirés : ${out.length - u.size}`); out.splice(0, out.length, ...u.values()) }
 console.log(`${out.length} référence(s) non validée(s) :`, out.slice(0, 20).map(r => `${r.tour_code}:${r.reference}`).join(', '))
 if (DRY_RUN) { console.log('DRY_RUN : rien enregistré'); process.exit(0) }
 { const { error } = await sb.from('reflex_prep_non_validees').delete().eq('jour_livraison', jourLiv); if (error) { console.log('Suppression impossible (migration supabase_migration_prep_non_validees.sql lancée ?) :', error.message); process.exit(1) } }
