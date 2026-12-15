@@ -9,9 +9,9 @@ const sb = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
 let jour = DATE_LIV
 if (!jour) { const { data } = await sb.from('reflex_prep_non_validees').select('jour_livraison').order('jour_livraison', { ascending: false }).limit(1); jour = data?.[0]?.jour_livraison }
 if (!jour) { console.log('Aucune référence non validée en base : rien à contrôler'); process.exit(0) }
-const { data: refs, error: re } = await sb.from('reflex_prep_non_validees').select('id, reference').eq('jour_livraison', jour)
+const { data: refs, error: re } = await sb.from('reflex_prep_non_validees').select('id, reference, reflex_controle_at').eq('jour_livraison', jour)
 if (re) { console.log('Lecture impossible (migration à jour ?) :', re.message); process.exit(1) }
-const bps = [...new Set((refs || []).map(r => r.reference))].filter(b => !process.env.BPS || process.env.BPS.split(',').includes(b))
+const bps = [...new Set((refs || []).filter(r => process.env.FORCE || !r.reflex_controle_at).map(r => r.reference))].filter(b => !process.env.BPS || process.env.BPS.split(',').includes(b))
 console.log(`${bps.length} référence(s) à contrôler pour la livraison du ${jour}`)
 if (!bps.length) process.exit(0)
 
@@ -301,6 +301,7 @@ try {
       if (r.error) { console.log(`${bp} : contrôle impossible (${r.error})`); continue }
       console.log(`${bp} : ${r.found ? 'REÇU (mouvement ' + ARTICLE_USER + ' le ' + r.date + ')' : 'NR (aucun mouvement ≥ ' + minKey + ')'}`)
       res.set(bp, { reflex_statut: r.found ? 'receptionne' : 'nr', reflex_reception: null, reflex_date: r.date || null })
+      if (!DRY_RUN) { const { error: ue } = await sb.from('reflex_prep_non_validees').update({ ...res.get(bp), reflex_controle_at: new Date().toISOString() }).eq('jour_livraison', jour).eq('reference', bp); if (ue) console.log('  enregistrement impossible :', ue.message) }
     } catch (e) { console.log(`${bp} : erreur ${e.message}`); await shot(`erreur-${bp}`); await closeResults() }
   }
 } finally { await browser.close().catch(() => {}) }
