@@ -9,6 +9,7 @@ const sb = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
 // Jour de livraison visé : DATE_LIV (jj/mm/aa) ou le prochain jour ouvré (lendemain, dimanche -> lundi)
 const demain = (() => { const d = new Date(Date.now() + 864e5); const ymd = x => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(x); let s = ymd(d); if (new Date(s + 'T12:00:00Z').getUTCDay() === 0) s = ymd(new Date(d.getTime() + 864e5)); return s })()
 const dateLiv = process.env.DATE_LIV || demain.split('-').reverse().map((x, i) => i === 2 ? x.slice(2) : x).join('/')
+const livComplet = `${dateLiv.split('/')[0]}/${dateLiv.split('/')[1]}/20${dateLiv.split('/')[2]}` // jj/mm/aaaa : « Liv prévue » des préparations
 const jourLiv = `20${dateLiv.split('/')[2]}-${dateLiv.split('/')[1]}-${dateLiv.split('/')[0]}`
 // Signatures d'icônes REFLEX (hash de l'image) : violet = chargement partiellement préparé ; « validée » = case Validée d'une préparation
 const VIOLET = process.env.SIG_VIOLET || '9176824E1E00A83CCB74F6BA2E2456AB'
@@ -179,7 +180,7 @@ for (const c of violets.filter(c => !process.env.TOURS || process.env.TOURS.spli
   await page.mouse.click(Math.min(row.xs[5] + 40, 900), row.y + 8); await sleep(700)
   await page.keyboard.press('Control+l'); await sleep(1500)
   const seen = new Map()
-  const lire = async () => { let n = 0; for (const r of await lireGrille()) { if (r.cells[17] !== code || !/^\d{8,}$/.test(r.cells[5] || '')) continue; if (!seen.has(r.cells[5])) { seen.set(r.cells[5], r); n++ } } return n }
+  const lire = async () => { let n = 0; for (const r of await lireGrille()) { if (r.cells[17] !== code || !/^\d{8,}$/.test(r.cells[5] || '')) continue; if (/^\d{2}\/\d{2}\/\d{4}$/.test(r.cells[3] || '') && r.cells[3] !== livComplet) continue; if (!seen.has(r.cells[5])) { seen.set(r.cells[5], r); n++ } } return n }
   await lire()
   for (let i = 0; i < 14 && !seen.size; i++) { await sleep(700); await lire() } // dès que la liste s'affiche on continue (max ~10 s) // liste lente à s'afficher : on attend jusqu'à 24 s de plus
   // défilement de la liste des préparations jusqu'à ne plus rien trouver de nouveau

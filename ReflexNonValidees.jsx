@@ -79,7 +79,12 @@ export default function ReflexNonValidees() {
 
   // Manquant = aucun mouvement de Victor (NR) ou reçu mais jamais expédié vers le destinataire (« Expé. destin. »)
   const resultat = r => {
-    if (r.urbantz_statut === 'DELIVERED') return { txt: 'Livré (Urbantz)', ok: true }
+    if (r.urbantz_statut === 'DELIVERED') {
+      // Livré mais contrôlé dans REFLEX : arrivé tardivement (jamais expédié avant la tournée) = manquant
+      if (r.reflex_controle_at && r.reflex_statut === 'nr') return { txt: 'Livré tardivement (NR avant la tournée)', nr: true }
+      if (r.reflex_controle_at && r.reflex_statut === 'recu_non_expedie') return { txt: 'Livré tardivement (reçu, non expédié avant la tournée)' }
+      return { txt: 'Livré (Urbantz)', ok: true }
+    }
     if (r.urbantz_statut === 'NOT_DELIVERED') return { txt: 'Livraison impossible (retour)', ok: true }
     // Relevé fait avant le jour de livraison (lecture du soir) : une préparation non validée = colis manquant, sans autre contrôle
     if (!r.reflex_controle_at && r.releve_at && r.releve_at.slice(0, 10) < r.jour_livraison) {

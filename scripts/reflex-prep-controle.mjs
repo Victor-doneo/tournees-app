@@ -11,7 +11,7 @@ if (!jour) { const { data } = await sb.from('reflex_prep_non_validees').select('
 if (!jour) { console.log('Aucune référence non validée en base : rien à contrôler'); process.exit(0) }
 const { data: refs, error: re } = await sb.from('reflex_prep_non_validees').select('id, reference, reflex_controle_at, urbantz_statut').eq('jour_livraison', jour)
 if (re) { console.log('Lecture impossible (migration à jour ?) :', re.message); process.exit(1) }
-const bps = [...new Set((refs || []).filter(r => r.urbantz_statut !== 'DELIVERED' || process.env.ALL) // colis déjà livrés (Urbantz) : inutile de les chercher dans REFLEX
+const bps = [...new Set((refs || []).filter(r => !process.env.SKIP_LIVRES || r.urbantz_statut !== 'DELIVERED') // colis déjà livrés (Urbantz) : inutile de les chercher dans REFLEX
   .filter(r => process.env.FORCE || !r.reflex_controle_at).map(r => r.reference))].filter(b => !process.env.BPS || process.env.BPS.split(',').includes(b))
 console.log(`${bps.length} référence(s) à contrôler pour la livraison du ${jour}`)
 if (!bps.length) process.exit(0)
@@ -285,7 +285,7 @@ async function articleSearchCheck(bp, minKey) {
   await closeResults()
   const hhmm = t => { const x = String(t || '').replace(/\D/g, '').padStart(6, '0'); return `${x.slice(0, 2)}:${x.slice(2, 4)}` }
   const mvts = mine0.map(r => `${(r[2] || '').trim()} ${(r[9] || '').trim()} ${hhmm(r[10])}`)
-  const expedie = mine0.some(r => /^Exp[ée]\.?\s*destin/i.test((r[2] || '').trim()) && (dateKeys(r.join(' ')).sort().pop() || '') >= minKey)
+  const expedie = mine0.some(r => /^Exp[ée]\.?\s*destin/i.test((r[2] || '').trim()) && (dk => dk >= defMin && dk < jour.replace(/-/g, ''))(dateKeys(r.join(' ')).sort().pop() || ''))
   if (best && best.key >= minKey) return { found: true, date: `${best.key.slice(6)}/${best.key.slice(4, 6)}/${best.key.slice(0, 4)}`, rows: rows.length, mvts, expedie }
   return { found: false, rows: rows.length, mvts, expedie: false }
 }
