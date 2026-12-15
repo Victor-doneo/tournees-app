@@ -8,17 +8,22 @@ const fr = d => d ? new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { week
 export default function ReflexNonValidees() {
   const [rows, setRows] = useState([])
   const [jour, setJour] = useState('')
+  const [jours, setJours] = useState([])
   const [stock, setStock] = useState({})
   const [releve, setReleve] = useState('')
   const [refs, setRefs] = useState([])
   const [err, setErr] = useState('')
   const [loading, setLoading] = useState(true)
 
-  async function charger() {
+  async function charger(choisi) {
     setLoading(true); setErr('')
-    const { data: last, error } = await supabase.from('reflex_prep_non_validees').select('jour_livraison').order('jour_livraison', { ascending: false }).limit(1)
+    const { data: lst, error } = await supabase.from('reflex_prep_non_validees').select('jour_livraison, reflex_controle_at').order('jour_livraison', { ascending: false }).limit(5000)
     if (error) { setErr(`${error.message} (migration supabase_migration_prep_non_validees.sql lancée ?)`); setLoading(false); return }
-    const j = last?.[0]?.jour_livraison || ''
+    const dj = [...new Set((lst || []).map(r => r.jour_livraison))].slice(0, 14)
+    setJours(dj)
+    // par défaut : le dernier jour déjà contrôlé (sinon le plus récent)
+    const controle = (lst || []).find(r => r.reflex_controle_at)?.jour_livraison
+    const j = (typeof choisi === 'string' && choisi) || controle || dj[0] || ''
     setJour(j)
     if (!j) { setRows([]); setLoading(false); return }
     const { data } = await supabase.from('reflex_prep_non_validees').select('*').eq('jour_livraison', j).order('tour_code').order('reference')
@@ -69,7 +74,8 @@ export default function ReflexNonValidees() {
         </div>
         <label style={{ fontSize: 12 }}><input type="checkbox" checked={masquerLivres} onChange={e => setMasquerLivres(e.target.checked)} /> Manquants uniquement</label>
         <button className="btn btn-ghost btn-sm" onClick={() => { const t = parTour.map(([tour, l]) => `${codeSf(tour)} : ` + l.map(r => `${r.reference} - ${resultat(r).txt}`).join(', ')).join(' / '); navigator.clipboard?.writeText(t) }}>Copier</button>
-        <button className="btn btn-ghost btn-sm" onClick={charger}><RefreshCw size={14} /> Actualiser</button>
+        <select value={jour} onChange={e => charger(e.target.value)} style={{ fontSize: 12 }}>{jours.map(d => <option key={d} value={d}>{fr(d)}</option>)}</select>
+        <button className="btn btn-ghost btn-sm" onClick={() => charger(jour)}><RefreshCw size={14} /> Actualiser</button>
       </div>
       {err && <div style={{ padding: 14, color: 'var(--red)' }}>{err}</div>}
       {loading ? <div className="loading-center" style={{ padding: 24 }}><div className="spinner dark" /></div> : (
