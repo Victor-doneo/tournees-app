@@ -148,7 +148,7 @@ export default function ReflexNonValidees() {
       {loading ? <div className="loading-center" style={{ padding: 24 }}><div className="spinner dark" /></div> : (
         <div style={{ overflowX: 'auto' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
-            <thead><tr style={{ textAlign: 'left', color: 'var(--gray-500)', fontSize: 12 }}><th style={{ padding: '8px 16px' }}>Tournée</th><th>Référence</th><th>Stock {stock.__jour ? `du ${stock.__jour.split('-').reverse().join('/')}` : '(non dispo)'}</th><th>Tournée précédente</th><th>Mouvements Victor Amblard</th></tr></thead>
+            <thead><tr style={{ textAlign: 'left', color: 'var(--gray-500)', fontSize: 12 }}><th style={{ padding: '8px 16px' }}>Tournée</th><th>Référence</th><th>Stock {stock.__jour ? `du ${stock.__jour.split('-').reverse().join('/')}` : '(non dispo)'}</th><th>Tournée précédente</th><th>Mouvements REFLEX</th></tr></thead>
             <tbody>
               {parTour.flatMap(([tour, lst]) => lst.map((r, i) => {
                 const st = stock[r.reference]
