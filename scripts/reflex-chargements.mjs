@@ -154,6 +154,7 @@ const fermerPreparations = async code => {
 }
 
 const out = [] // { tour, chargement, reference }
+const recap = [] // tournée:préparations/non validées, pour le journal
 for (const c of violets.filter(c => !process.env.TOURS || process.env.TOURS.split(',').includes(c.cells[6]))) {
   const code = c.cells[4], tour = c.cells[6]
   let row = (await lireGrille()).filter(estChargement).find(r => r.cells[4] === code)
@@ -199,6 +200,7 @@ for (const c of violets.filter(c => !process.env.TOURS || process.env.TOURS.spli
   const nonVal = [...seen.values()].filter(r => hashV(r).toUpperCase() !== '3FFBA7')
   { const d = {}; for (const r of seen.values()) d[hashV(r)] = (d[hashV(r)] || 0) + 1; console.log(`  Icônes Validée ${tour} : ${JSON.stringify(d)}`) }
   console.log(`${tour} (${code}) : ${seen.size} préparation(s), ${nonVal.length} non validée(s)`)
+  recap.push(`${tour}:${seen.size}/${nonVal.length}`)
   for (const r of nonVal) out.push({ jour_livraison: jourLiv, tour_code: tour, chargement: code, reference: r.cells[5], destinataire: r.cells[4] || null, icone_preparee: hashP(r), icone_validee: hashV(r) })
   if (!seen.size) {
     await shot(`chg-vide-${tour}`)
@@ -216,6 +218,7 @@ for (const c of violets.filter(c => !process.env.TOURS || process.env.TOURS.spli
 }
 await browser.close()
 { const u = new Map(); for (const r of out) u.set(r.chargement + '|' + r.reference, r); if (u.size !== out.length) console.log(`Doublons retirés : ${out.length - u.size}`); out.splice(0, out.length, ...u.values()) }
+console.log(`RÉCAP ${recap.length} chargement(s) lus (préparations/non validées) : ${recap.join(' ')}`)
 console.log(`${out.length} référence(s) non validée(s) :`, out.slice(0, 20).map(r => `${r.tour_code}:${r.reference}`).join(', '))
 if (DRY_RUN) { console.log('DRY_RUN : rien enregistré'); process.exit(0) }
 { const { error } = await sb.from('reflex_prep_non_validees').delete().eq('jour_livraison', jourLiv); if (error) { console.log('Suppression impossible (migration supabase_migration_prep_non_validees.sql lancée ?) :', error.message); process.exit(1) } }
