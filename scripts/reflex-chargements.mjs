@@ -180,12 +180,14 @@ for (const c of violets.filter(c => !process.env.TOURS || process.env.TOURS.spli
   await page.mouse.click(Math.min(row.xs[5] + 40, 900), row.y + 8); await sleep(700)
   await page.keyboard.press('Control+l'); await sleep(1500)
   const seen = new Map()
-  const lire = async () => { let n = 0; for (const r of await lireGrille()) { if (r.cells[17] !== code || !/^\d{8,}$/.test(r.cells[5] || '')) continue; if (/^\d{2}\/\d{2}\/\d{4}$/.test(r.cells[3] || '') && r.cells[3] !== livComplet) continue; if (!seen.has(r.cells[5])) { seen.set(r.cells[5], r); n++ } } return n }
+  const lire = async () => { let n = 0; for (const r of await lireGrille()) { if (r.cells[17] !== code || !/^\d{8,}$/.test(r.cells[5] || '')) continue; if (/^\d{2}\/\d{2}\/\d{4}$/.test(r.cells[3] || '') && r.cells[3] !== livComplet) continue; if (!seen.has(r.cells[5])) { seen.set(r.cells[5], r); n++ } else if (!(seen.get(r.cells[5]).sigs[13] || '').includes(VALIDEE) && (r.sigs[13] || '').includes(VALIDEE)) seen.set(r.cells[5], r) /* icônes affichées en retard : on garde la lecture « validée » */ } return n }
   await lire()
   for (let i = 0; i < 14 && !seen.size; i++) { await sleep(700); await lire() } // dès que la liste s'affiche on continue (max ~10 s) // liste lente à s'afficher : on attend jusqu'à 24 s de plus
   // défilement de la liste des préparations jusqu'à ne plus rien trouver de nouveau
   const first = [...seen.values()][0]
   if (first) { let calme = 0; for (let i = 0; i < 40 && calme < 2; i++) { await page.mouse.move(first.xs[5] + 40, first.y + 10); await page.mouse.wheel(0, 700); await sleep(450); const n = await lire(); calme = n ? 0 : calme + 1 } }
+  // 2e passage : retour en haut puis nouveau défilement lent, car les icônes des lignes se chargent parfois après le texte
+  if (first) { await page.mouse.move(first.xs[5] + 40, first.y + 10); for (let i = 0; i < 6; i++) { await page.mouse.wheel(0, -3000); await sleep(200) } await sleep(800); await lire(); for (let i = 0; i < 40; i++) { await page.mouse.move(first.xs[5] + 40, first.y + 10); await page.mouse.wheel(0, 450); await sleep(900); await lire() } }
   if (process.env.DUMP) {
     const mark = new Set(String(process.env.MARK || '').split(','))
     for (const r of seen.values()) console.log(`  DUMP ${tour} ${mark.has(r.cells[5]) ? '*' : ' '} ${r.cells[5]} | cells[6..16]=${JSON.stringify(r.cells.slice(6, 17).map(x => String(x).slice(0, 14)))} | icônes[10..16]=${JSON.stringify(r.sigs.slice(10, 17).map(x => ((x || '').match(/sh=([0-9A-Fa-f]{6})/) || [])[1] || (x ? 'autre' : '')))}`)
