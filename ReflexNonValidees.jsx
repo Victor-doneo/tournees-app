@@ -74,13 +74,9 @@ export default function ReflexNonValidees() {
         </div>
         <label style={{ fontSize: 12 }}><input type="checkbox" checked={masquerLivres} onChange={e => setMasquerLivres(e.target.checked)} /> Manquants uniquement</label>
         <button className="btn btn-ghost btn-sm" onClick={() => { const t = parTour.map(([tour, l]) => `${codeSf(tour)} : ` + l.map(r => `${r.reference} - ${resultat(r).txt}`).join(', ')).join(' / '); navigator.clipboard?.writeText(t) }}>Copier</button>
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-          {jours.slice(0, 6).map(d => {
-            const act = d === jour
-            const lib = new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'numeric' })
-            return <button key={d} onClick={() => charger(d)} style={{ border: act ? '1px solid var(--accent, #2563eb)' : '1px solid var(--gray-200, #e5e7eb)', background: act ? 'var(--accent, #2563eb)' : 'transparent', color: act ? '#fff' : 'var(--gray-600, #4b5563)', borderRadius: 999, padding: '4px 11px', fontSize: 12, fontWeight: act ? 600 : 500, cursor: 'pointer' }}>{lib}</button>
-          })}
-        </div>
+        <select value={jour} onChange={e => charger(e.target.value)} aria-label="Jour de livraison" style={{ appearance: 'none', WebkitAppearance: 'none', border: '1px solid var(--gray-200, #e5e7eb)', borderRadius: 8, padding: '6px 30px 6px 12px', fontSize: 13, fontWeight: 600, background: 'var(--white, #fff) url("data:image/svg+xml;utf8,<svg xmlns=\'http://www.w3.org/2000/svg\' width=\'12\' height=\'12\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'%236b7280\' stroke-width=\'3\' stroke-linecap=\'round\' stroke-linejoin=\'round\'><polyline points=\'6 9 12 15 18 9\'/></svg>") no-repeat right 10px center', color: 'var(--gray-800, #1f2937)', cursor: 'pointer' }}>
+          {jours.map(d => <option key={d} value={d}>{new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}</option>)}
+        </select>
         <button className="btn btn-ghost btn-sm" onClick={() => charger(jour)}><RefreshCw size={14} /> Actualiser</button>
       </div>
       {err && <div style={{ padding: 14, color: 'var(--red)' }}>{err}</div>}
