@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { supabase } from './supabase'
-import { RefreshCw, Boxes } from 'lucide-react'
+import { RefreshCw, Boxes, Play } from 'lucide-react'
 
 const fr = d => d ? new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }) : ''
 
@@ -12,6 +12,8 @@ export default function ReflexNonValidees() {
   const [stock, setStock] = useState({})
   const [releve, setReleve] = useState('')
   const [refs, setRefs] = useState([])
+  const [job, setJob] = useState(null) // dernière demande de mise à jour (robot_jobs)
+  const [majErr, setMajErr] = useState('')
   const [err, setErr] = useState('')
   const [loading, setLoading] = useState(true)
 
@@ -43,6 +45,30 @@ export default function ReflexNonValidees() {
     setStock(m); setLoading(false)
   }
   useEffect(() => { charger(); supabase.from('tours_references').select('name, name_supplier, urbantz_alias').then(({ data }) => setRefs(data || [])) }, [])
+  async function lireJob() {
+    const { data } = await supabase.from('robot_jobs').select('id, job, jour, status, created_at, started_at, finished_at, log').order('id', { ascending: false }).limit(1)
+    setJob(data?.[0] || null)
+    return data?.[0] || null
+  }
+  useEffect(() => { lireJob() }, [])
+  // pendant une mise à jour : on suit l'avancement toutes les 10 s, puis on recharge la vue à la fin
+  useEffect(() => {
+    if (!job || !['pending', 'running'].includes(job.status)) return
+    const t = setInterval(async () => { const j = await lireJob(); if (j && !['pending', 'running'].includes(j.status)) { clearInterval(t); charger(j.jour) } }, 10000)
+    return () => clearInterval(t)
+  }, [job?.id, job?.status])
+  async function majMaintenant() {
+    setMajErr('')
+    const en = await lireJob()
+    if (en && ['pending', 'running'].includes(en.status)) return
+    if (!jour) return
+    const { error } = await supabase.from('robot_jobs').insert({ job: 'prep_full', jour })
+    if (error) { setMajErr(error.message); return }
+    await lireJob()
+  }
+  const enCours = job && ['pending', 'running'].includes(job.status)
+  const etape = (() => { const m = String(job?.log || '').match(/=== (\w+) \(/g); return m ? m[m.length - 1].replace(/=== | \(/g, '') : '' })()
+  const libEtape = { chargements: 'lecture des chargements REFLEX', urbantz_prep: 'contrôle Urbantz', reflex_prep: 'contrôle REFLEX' }[etape] || 'démarrage'
   const norm = x => String(x || '').toUpperCase().replace(/\s+/g, '')
   // Code REFLEX (ex. SLE2) -> code de la tournée dans Superflash (ex. SOL2) via nom, fournisseur ou alias
   const codeSf = code => {
@@ -77,9 +103,13 @@ export default function ReflexNonValidees() {
         <select value={jour} onChange={e => charger(e.target.value)} aria-label="Jour de livraison" style={{ appearance: 'none', WebkitAppearance: 'none', border: '1px solid var(--gray-200, #e5e7eb)', borderRadius: 8, padding: '6px 30px 6px 12px', fontSize: 13, fontWeight: 600, background: 'var(--white, #fff) url("data:image/svg+xml;utf8,<svg xmlns=\'http://www.w3.org/2000/svg\' width=\'12\' height=\'12\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'%236b7280\' stroke-width=\'3\' stroke-linecap=\'round\' stroke-linejoin=\'round\'><polyline points=\'6 9 12 15 18 9\'/></svg>") no-repeat right 10px center', color: 'var(--gray-800, #1f2937)', cursor: 'pointer' }}>
           {jours.map(d => <option key={d} value={d}>{new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}</option>)}
         </select>
+        <button className="btn btn-primary btn-sm" disabled={enCours} onClick={majMaintenant} title="Relit REFLEX et Urbantz pour ce jour (20 à 30 minutes)"><Play size={14} /> {enCours ? 'Mise à jour…' : 'Mettre à jour'}</button>
         <button className="btn btn-ghost btn-sm" onClick={() => charger(jour)}><RefreshCw size={14} /> Actualiser</button>
       </div>
       {err && <div style={{ padding: 14, color: 'var(--red)' }}>{err}</div>}
+      {majErr && <div style={{ padding: '8px 16px', color: 'var(--red)', fontSize: 13 }}>Mise à jour impossible : {majErr}</div>}
+      {enCours && <div style={{ padding: '8px 16px', fontSize: 13, background: 'var(--gray-50, #f9fafb)', color: 'var(--gray-600, #4b5563)' }}>Mise à jour du {fr(job.jour)} en cours : {job.status === 'pending' ? 'en attente du serveur (moins d’une minute)' : libEtape}. La vue se recharge toute seule à la fin.</div>}
+      {job && job.status === 'error' && <div style={{ padding: '8px 16px', fontSize: 13, color: 'var(--red)' }}>La dernière mise à jour ({fr(job.jour)}) a échoué : la vue montre les données précédentes.</div>}
       {loading ? <div className="loading-center" style={{ padding: 24 }}><div className="spinner dark" /></div> : (
         <div style={{ overflowX: 'auto' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
