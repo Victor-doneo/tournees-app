@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { supabase } from './supabase'
+import { manquantsControle } from './ctrlManquants'
 import { RefreshCw, Boxes, Play } from 'lucide-react'
 
 const fr = d => d ? new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }) : ''
@@ -29,7 +30,8 @@ export default function ReflexNonValidees({ onJour }) {
     setJours(dj)
     // par défaut : le dernier jour déjà contrôlé (sinon le plus récent)
     const controle = (lst || []).find(r => r.reflex_controle_at)?.jour_livraison
-    const j = (typeof choisi === 'string' && choisi) || controle || dj[0] || ''
+    const dernier = (lst || [])[0]?.jour_livraison
+    const j = (typeof choisi === 'string' && choisi) || dernier || controle || dj[0] || ''
     setJour(j); onJour?.(j)
     if (!j) { setRows([]); setLoading(false); return }
     const { data } = await supabase.from('reflex_prep_non_validees').select('*').eq('jour_livraison', j).order('tour_code').order('reference')
@@ -61,9 +63,9 @@ export default function ReflexNonValidees({ onJour }) {
       for (const p of av) { const d = p.tours.delivery_dates.delivery_date; if (!pv[p.barcode] || d > pv[p.barcode].date) pv[p.barcode] = { tour: String(p.tours.name || '').split(' - ')[0], date: d, scanne: scanned.has(p.id) || !!pv[p.barcode]?.scanne } }
     }
     setPrev(pv)
-    // manquants au contrôle (colis « Non réceptionné » des tournées du jour)
-    const { data: cp } = await supabase.from('parcels').select('barcode, tours!inner(name, delivery_dates!inner(delivery_date))').eq('tours.delivery_dates.delivery_date', j).eq('reception_status', 'Non réceptionné').eq('excluded', false).limit(5000)
-    setCtrl((cp || []).map(p => ({ barcode: p.barcode, tour: String(p.tours?.name || '').split(' - ')[0] })))
+    // manquants au contrôle du jour (tournées archivées comprises)
+    const mc = await manquantsControle(j)
+    setCtrl(mc.manq.map(c => ({ barcode: c.barcode, tour: String(mc.tours.find(t => t.id === c.tour_id)?.name || '').split(' - ')[0] })))
     setStock(m); setLoading(false)
   }
   useEffect(() => { charger(); supabase.from('tours_references').select('name, name_supplier, urbantz_alias').then(({ data }) => setRefs(data || [])) }, [])

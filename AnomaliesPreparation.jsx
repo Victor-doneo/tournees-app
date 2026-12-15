@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { supabase } from './supabase'
+import { manquantsControle } from './ctrlManquants'
 import { RefreshCw, Package, AlertTriangle } from 'lucide-react'
 import ReflexNonValidees from './ReflexNonValidees'
 
@@ -14,26 +15,14 @@ export default function AnomaliesPreparation() {
   async function fetchData() {
     setLoading(true)
 
-    // Tournées du jour choisi, archivées ou non : les manquants au contrôle ne disparaissent pas à l'archivage
-    const { data: tours } = await supabase
-      .from('tours')
-      .select('id, name, reference_id, delivery_date_id, archived, status, tours_references(name), delivery_dates!inner(delivery_date)')
-      .eq('delivery_dates.delivery_date', jour)
-      .order('delivery_date_id', { ascending: false })
-
-    if (!tours || tours.length === 0) { setData([]); setLoading(false); return }
-
-    // Colis « Non réceptionné » (même définition que le rapport quotidien et le tableau des écarts)
-    const manq = []
-    for (let i = 0; i < tours.length; i += 40) {
-      const { data: ps } = await supabase.from('parcels').select('barcode, tour_id').in('tour_id', tours.slice(i, i + 40).map(t => t.id)).eq('reception_status', 'Non réceptionné').eq('excluded', false).limit(5000)
-      manq.push(...(ps || []))
-    }
+    // Manquants au contrôle du jour choisi, tournées archivées comprises
+    const { tours, manq } = await manquantsControle(jour)
+    if (!tours.length) { setData([]); setLoading(false); return }
     // Dernière anomalie « mauvaise tournée » de chaque colis manquant
     const wrong = {}
     const codes = [...new Set(manq.map(p => p.barcode))]
-    for (let i = 0; i < codes.length; i += 100) {
-      const { data: ws } = await supabase.from('scan_events').select('barcode_scanned, scanned_at, tours(name, tours_references(name))').in('barcode_scanned', codes.slice(i, i + 100)).eq('result_type', 'wrong_tour').order('scanned_at', { ascending: false })
+    for (let k = 0; k < codes.length; k += 100) {
+      const { data: ws } = await supabase.from('scan_events').select('barcode_scanned, scanned_at, tours(name, tours_references(name))').in('barcode_scanned', codes.slice(k, k + 100)).eq('result_type', 'wrong_tour').order('scanned_at', { ascending: false })
       for (const w of ws || []) if (!wrong[w.barcode_scanned]) wrong[w.barcode_scanned] = w.tours?.tours_references?.name || w.tours?.name || null
     }
     const results = []
