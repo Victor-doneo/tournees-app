@@ -13,57 +13,33 @@ export default function AnomaliesPreparation() {
   async function fetchData() {
     setLoading(true)
 
-    // Récupérer les tournées non archivées
+    // Tournées des 7 derniers jours, archivées ou non : les manquants au contrôle ne disparaissent pas à l'archivage
+    const depuis = new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10)
     const { data: tours } = await supabase
       .from('tours')
-      .select('id, name, reference_id, delivery_date_id, tours_references(name), delivery_dates(delivery_date)')
-      .eq('archived', false)
-      .eq('status', 'pending')
+      .select('id, name, reference_id, delivery_date_id, archived, status, tours_references(name), delivery_dates!inner(delivery_date)')
+      .gte('delivery_dates.delivery_date', depuis)
       .order('delivery_date_id', { ascending: false })
 
     if (!tours || tours.length === 0) { setData([]); setLoading(false); return }
 
+    // Colis « Non réceptionné » (même définition que le rapport quotidien et le tableau des écarts)
+    const manq = []
+    for (let i = 0; i < tours.length; i += 40) {
+      const { data: ps } = await supabase.from('parcels').select('barcode, tour_id').in('tour_id', tours.slice(i, i + 40).map(t => t.id)).eq('reception_status', 'Non réceptionné').eq('excluded', false).limit(5000)
+      manq.push(...(ps || []))
+    }
+    // Dernière anomalie « mauvaise tournée » de chaque colis manquant
+    const wrong = {}
+    const codes = [...new Set(manq.map(p => p.barcode))]
+    for (let i = 0; i < codes.length; i += 100) {
+      const { data: ws } = await supabase.from('scan_events').select('barcode_scanned, scanned_at, tours(name, tours_references(name))').in('barcode_scanned', codes.slice(i, i + 100)).eq('result_type', 'wrong_tour').order('scanned_at', { ascending: false })
+      for (const w of ws || []) if (!wrong[w.barcode_scanned]) wrong[w.barcode_scanned] = w.tours?.tours_references?.name || w.tours?.name || null
+    }
     const results = []
-
     for (const tour of tours) {
-      // Colis actifs de la tournée
-      const { data: parcels } = await supabase
-        .from('parcels')
-        .select('id, barcode')
-        .eq('tour_id', tour.id)
-        .eq('excluded', false)
-
-      if (!parcels || parcels.length === 0) continue
-
-      // Barcodes scannés ok
-      const { data: scans } = await supabase
-        .from('scan_events')
-        .select('barcode_scanned')
-        .eq('tour_id', tour.id)
-        .in('result_type', ['ok', 'already_scanned'])
-
-      const scannedBarcodes = new Set((scans || []).map(s => s.barcode_scanned))
-      const missingParcels = parcels.filter(p => !scannedBarcodes.has(p.barcode))
-
-      if (missingParcels.length === 0) continue
-
-      // Pour chaque colis manquant, chercher la dernière anomalie
-      const parcelsWithInfo = await Promise.all(missingParcels.map(async (p) => {
-        const { data: wrongScan } = await supabase
-          .from('scan_events')
-          .select('tour_id, tours(name, tours_references(name))')
-          .eq('barcode_scanned', p.barcode)
-          .eq('result_type', 'wrong_tour')
-          .order('scanned_at', { ascending: false })
-          .limit(1)
-          .maybeSingle()
-
-        const wrongTourName = wrongScan?.tours?.tours_references?.name || wrongScan?.tours?.name || null
-
-        return { barcode: p.barcode, wrongTourName }
-      }))
-
-      results.push({ tour, parcels: parcelsWithInfo })
+      const parcels = manq.filter(p => p.tour_id === tour.id).map(p => ({ barcode: p.barcode, wrongTourName: wrong[p.barcode] || null }))
+      if (parcels.length) results.push({ tour, parcels })
     }
 
     setData(results)
@@ -83,7 +59,7 @@ export default function AnomaliesPreparation() {
         <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
           <div>
             <h2 className="page-title">Anomalies préparation</h2>
-            <p className="page-subtitle">Colis manquants dans les tournées non validées</p>
+            <p className="page-subtitle">Colis manquants au contrôle (tournées des 7 derniers jours, archivées comprises)</p>
           </div>
           <button className="btn btn-ghost btn-sm" onClick={fetchData} style={{ paddingTop: 4 }}>
             <RefreshCw size={14} /> Actualiser
