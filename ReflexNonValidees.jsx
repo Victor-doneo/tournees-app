@@ -62,7 +62,7 @@ export default function ReflexNonValidees() {
     const en = await lireJob()
     if (en && ['pending', 'running'].includes(en.status)) return
     if (!jour) return
-    const { error } = await supabase.from('robot_jobs').insert({ job: 'prep_full', jour })
+    const { error } = await supabase.from('robot_jobs').insert({ job: jour >= new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/Paris' }) ? 'chargements' : 'prep_full', jour })
     if (error) { setMajErr(error.message); return }
     await lireJob()
   }
@@ -80,6 +80,12 @@ export default function ReflexNonValidees() {
   // Manquant = aucun mouvement de Victor (NR) ou reçu mais jamais expédié vers le destinataire (« Expé. destin. »)
   const resultat = r => {
     if (r.urbantz_statut === 'DELIVERED') return { txt: 'Livré (Urbantz)', ok: true }
+    // Relevé fait avant le jour de livraison (lecture du soir) : une préparation non validée = colis manquant, sans autre contrôle
+    if (!r.reflex_controle_at && r.releve_at && r.releve_at.slice(0, 10) < r.jour_livraison) {
+      const st0 = stock[r.reference]
+      const emp0 = st0 && st0.length ? st0.map(s => s.emp).filter(Boolean).join(', ') : ''
+      return emp0 ? { txt: `En stock : ${emp0}`, nr: false } : { txt: 'Non reçu (pas en stock)', nr: true }
+    }
     if (!r.reflex_controle_at) return { txt: '—' }
     if (r.reflex_statut === 'nr') return { txt: 'NR', nr: true }
     if (r.reflex_statut === 'receptionne') return { txt: 'Expédié (retour de tournée)', ok: true }
@@ -103,7 +109,7 @@ export default function ReflexNonValidees() {
         <select value={jour} onChange={e => charger(e.target.value)} aria-label="Jour de livraison" style={{ appearance: 'none', WebkitAppearance: 'none', border: '1px solid var(--gray-200, #e5e7eb)', borderRadius: 8, padding: '6px 30px 6px 12px', fontSize: 13, fontWeight: 600, background: 'var(--white, #fff) url("data:image/svg+xml;utf8,<svg xmlns=\'http://www.w3.org/2000/svg\' width=\'12\' height=\'12\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'%236b7280\' stroke-width=\'3\' stroke-linecap=\'round\' stroke-linejoin=\'round\'><polyline points=\'6 9 12 15 18 9\'/></svg>") no-repeat right 10px center', color: 'var(--gray-800, #1f2937)', cursor: 'pointer' }}>
           {jours.map(d => <option key={d} value={d}>{new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}</option>)}
         </select>
-        <button className="btn btn-primary btn-sm" disabled={enCours} onClick={majMaintenant} title="Relit REFLEX et Urbantz pour ce jour (20 à 30 minutes)"><Play size={14} /> {enCours ? 'Mise à jour…' : 'Mettre à jour'}</button>
+        <button className="btn btn-primary btn-sm" disabled={enCours} onClick={majMaintenant} title="Relit les chargements REFLEX pour ce jour (jour à venir : environ 8 minutes ; jour passé : contrôles Urbantz et REFLEX en plus, 20 à 30 minutes)"><Play size={14} /> {enCours ? 'Mise à jour…' : 'Mettre à jour'}</button>
         <button className="btn btn-ghost btn-sm" onClick={() => charger(jour)}><RefreshCw size={14} /> Actualiser</button>
       </div>
       {err && <div style={{ padding: 14, color: 'var(--red)' }}>{err}</div>}
