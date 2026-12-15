@@ -193,10 +193,11 @@ for (const c of violets.filter(c => !process.env.TOURS || process.env.TOURS.spli
   // Non validée = case « Validée » VIDE (aucune icône, ou icône « vide » 95150A). Toute autre icône = étape faite.
   const hashV = r => ((r.sigs[13] || '').match(/sh=([0-9A-Fa-f]{6})/) || [])[1] || (r.sigs[13] ? 'autre' : 'aucune')
   const caseVide = r => { const h = hashV(r); return h === 'aucune' || h.toUpperCase() === '95150A' }
-  const nonVal = [...seen.values()].filter(caseVide)
+  const hashP = r => ((r.sigs[12] || '').match(/sh=([0-9A-Fa-f]{6})/) || [])[1] || (r.sigs[12] ? 'autre' : 'aucune')
+  const nonVal = [...seen.values()].filter(r => hashV(r).toUpperCase() !== '3FFBA7')
   { const d = {}; for (const r of seen.values()) d[hashV(r)] = (d[hashV(r)] || 0) + 1; console.log(`  Icônes Validée ${tour} : ${JSON.stringify(d)}`) }
   console.log(`${tour} (${code}) : ${seen.size} préparation(s), ${nonVal.length} non validée(s)`)
-  for (const r of nonVal) out.push({ jour_livraison: jourLiv, tour_code: tour, chargement: code, reference: r.cells[5], destinataire: r.cells[4] || null })
+  for (const r of nonVal) out.push({ jour_livraison: jourLiv, tour_code: tour, chargement: code, reference: r.cells[5], destinataire: r.cells[4] || null, icone_preparee: hashP(r), icone_validee: hashV(r) })
   if (!seen.size) {
     await shot(`chg-vide-${tour}`)
     console.log(`  DIAG ${tour} ligne du chargement :`, JSON.stringify(row.cells.map(x => String(x).slice(0, 20))))
