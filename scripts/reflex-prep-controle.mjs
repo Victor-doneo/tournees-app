@@ -285,8 +285,9 @@ async function articleSearchCheck(bp, minKey) {
   await closeResults()
   const hhmm = t => { const x = String(t || '').replace(/\D/g, '').padStart(6, '0'); return `${x.slice(0, 2)}:${x.slice(2, 4)}` }
   const mvts = mine0.map(r => `${(r[2] || '').trim()} ${(r[9] || '').trim()} ${hhmm(r[10])}`)
-  if (best && best.key >= minKey) return { found: true, date: `${best.key.slice(6)}/${best.key.slice(4, 6)}/${best.key.slice(0, 4)}`, rows: rows.length, mvts }
-  return { found: false, rows: rows.length, mvts }
+  const expedie = mine0.some(r => /^Exp[ée]\.?\s*destin/i.test((r[2] || '').trim()) && (dateKeys(r.join(' ')).sort().pop() || '') >= minKey)
+  if (best && best.key >= minKey) return { found: true, date: `${best.key.slice(6)}/${best.key.slice(4, 6)}/${best.key.slice(0, 4)}`, rows: rows.length, mvts, expedie }
+  return { found: false, rows: rows.length, mvts, expedie: false }
 }
 
 // minKey par référence : date du dernier retour / livraison impossible Urbantz (sinon 7 jours avant la livraison)
@@ -302,8 +303,8 @@ try {
       const minKey = minOf.get(bp) || defMin
       const r = await articleSearchCheck(bp, minKey)
       if (r.error) { console.log(`${bp} : contrôle impossible (${r.error})`); continue }
-      console.log(`${bp} : ${r.found ? 'REÇU (mouvement ' + ARTICLE_USER + ' le ' + r.date + ')' : 'NR (aucun mouvement ≥ ' + minKey + ')'}`)
-      res.set(bp, { reflex_statut: r.found ? 'receptionne' : 'nr', reflex_reception: (r.mvts || []).join(' ; ').slice(0, 500) || null, reflex_date: r.date || null })
+      console.log(`${bp} : ${r.found ? (r.expedie ? 'REÇU et expédié' : 'REÇU NON EXPÉDIÉ') + ' (mouvement ' + ARTICLE_USER + ' le ' + r.date + ')' : 'NR (aucun mouvement ≥ ' + minKey + ')'}`)
+      res.set(bp, { reflex_statut: !r.found ? 'nr' : r.expedie ? 'receptionne' : 'recu_non_expedie', reflex_reception: (r.mvts || []).join(' ; ').slice(0, 500) || null, reflex_date: r.date || null })
       if (!DRY_RUN) { const { error: ue } = await sb.from('reflex_prep_non_validees').update({ ...res.get(bp), reflex_controle_at: new Date().toISOString() }).eq('jour_livraison', jour).eq('reference', bp); if (ue) console.log('  enregistrement impossible :', ue.message) }
     } catch (e) { console.log(`${bp} : erreur ${e.message}`); await shot(`erreur-${bp}`); await closeResults() }
   }
