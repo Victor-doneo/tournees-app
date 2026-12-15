@@ -80,6 +80,7 @@ export default function ReflexNonValidees() {
   // Manquant = aucun mouvement de Victor (NR) ou reçu mais jamais expédié vers le destinataire (« Expé. destin. »)
   const resultat = r => {
     if (r.urbantz_statut === 'DELIVERED') return { txt: 'Livré (Urbantz)', ok: true }
+    if (r.urbantz_statut === 'NOT_DELIVERED') return { txt: 'Livraison impossible (retour)', ok: true }
     // Relevé fait avant le jour de livraison (lecture du soir) : une préparation non validée = colis manquant, sans autre contrôle
     if (!r.reflex_controle_at && r.releve_at && r.releve_at.slice(0, 10) < r.jour_livraison) {
       const st0 = stock[r.reference]
