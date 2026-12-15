@@ -190,7 +190,11 @@ for (const c of violets.filter(c => !process.env.TOURS || process.env.TOURS.spli
     const mark = new Set(String(process.env.MARK || '').split(','))
     for (const r of seen.values()) console.log(`  DUMP ${tour} ${mark.has(r.cells[5]) ? '*' : ' '} ${r.cells[5]} | cells[6..16]=${JSON.stringify(r.cells.slice(6, 17).map(x => String(x).slice(0, 14)))} | icônes[10..16]=${JSON.stringify(r.sigs.slice(10, 17).map(x => ((x || '').match(/sh=([0-9A-Fa-f]{6})/) || [])[1] || (x ? 'autre' : '')))}`)
   }
-  const nonVal = [...seen.values()].filter(r => !(r.sigs[13] || '').includes(VALIDEE))
+  // Non validée = case « Validée » VIDE (aucune icône, ou icône « vide » 95150A). Toute autre icône = étape faite.
+  const hashV = r => ((r.sigs[13] || '').match(/sh=([0-9A-Fa-f]{6})/) || [])[1] || (r.sigs[13] ? 'autre' : 'aucune')
+  const caseVide = r => { const h = hashV(r); return h === 'aucune' || h.toUpperCase() === '95150A' }
+  const nonVal = [...seen.values()].filter(caseVide)
+  { const d = {}; for (const r of seen.values()) d[hashV(r)] = (d[hashV(r)] || 0) + 1; console.log(`  Icônes Validée ${tour} : ${JSON.stringify(d)}`) }
   console.log(`${tour} (${code}) : ${seen.size} préparation(s), ${nonVal.length} non validée(s)`)
   for (const r of nonVal) out.push({ jour_livraison: jourLiv, tour_code: tour, chargement: code, reference: r.cells[5], destinataire: r.cells[4] || null })
   if (!seen.size) {
