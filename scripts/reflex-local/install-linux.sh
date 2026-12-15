@@ -103,6 +103,18 @@ curl -fsSL "https://raw.githubusercontent.com/Victor-doneo/tournees-app/main/scr
 node --env-file=.env reflex-stock.mjs
 RUN7
 chmod +x "$DIR/run-stock.sh"; chown "$USER_SVC":"$USER_SVC" "$DIR/run-stock.sh"
+# File de tâches : exécute les demandes inscrites dans la table robot_jobs (voir robot-runner.mjs), liste fixe de scripts
+cat > "$DIR/run-jobs.sh" <<'RUN9'
+#!/usr/bin/env bash
+cd /opt/superflash-reflex
+exec 9>.lock; flock -n 9 || exit 0
+# le programme est mis à jour au plus une fois par heure (l'API GitHub limite les appels sans identification)
+if [ ! -f robot-runner.mjs ] || [ -n "$(find robot-runner.mjs -mmin +60)" ]; then
+  curl -fsSL -H "Accept: application/vnd.github.raw" "https://api.github.com/repos/Victor-doneo/tournees-app/contents/scripts/robot-runner.mjs?ref=main" -o robot-runner.mjs.new && mv robot-runner.mjs.new robot-runner.mjs || echo "téléchargement de robot-runner impossible : version précédente utilisée"
+fi
+node --env-file=.env robot-runner.mjs
+RUN9
+chmod +x "$DIR/run-jobs.sh"; chown "$USER_SVC":"$USER_SVC" "$DIR/run-jobs.sh"
 # REFLEX : complète chaque soir les lignes de manquants (2e réception du même groupage sans date) avec les dates transporteur du groupage (voir reflex-lignes-manquants.mjs)
 # Écriture réelle seulement si REFLEX_COMPLETE_WRITE=1 dans le .env ; sinon essai à blanc.
 cat > "$DIR/run-manquants.sh" <<'RUN8'
@@ -152,6 +164,7 @@ SHELL=/bin/bash
 12,42 10-14 * * 1-6 $USER_SVC $DIR/run-urbantz-import.sh >> /var/log/superflash-reflex.log 2>&1
 */2 10-20 * * 1-6 $USER_SVC $DIR/run-urbantz-maj.sh >> /var/log/superflash-reflex.log 2>&1
 */3 6-23 * * 1-6 $USER_SVC $DIR/run-stock.sh >> /var/log/superflash-reflex.log 2>&1
+* * * * * $USER_SVC $DIR/run-jobs.sh >> /var/log/superflash-reflex.log 2>&1
 40 20 * * * $USER_SVC $DIR/run-manquants.sh >> /var/log/superflash-reflex.log 2>&1
 CRON
 chmod 644 /etc/cron.d/superflash-reflex

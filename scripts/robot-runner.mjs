@@ -1,0 +1,52 @@
+// Exécute les tâches demandées dans la table robot_jobs (liste fixe, aucune commande libre).
+// Lancé chaque minute par cron (run-jobs.sh). Env : SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY (+ identifiants REFLEX / Urbantz du .env)
+import { createClient } from '@supabase/supabase-js'
+import { spawn } from 'node:child_process'
+import { writeFileSync } from 'node:fs'
+const { SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY } = process.env
+if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) { console.log('Secrets Supabase manquants'); process.exit(0) }
+const sb = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
+
+// Tâches autorisées : script(s) à lancer, dans l'ordre. DATE_LIV : format jj/mm/aa pour REFLEX (chargements), aaaa-mm-jj pour les contrôles.
+const SCRIPTS = { chargements: 'reflex-chargements.mjs', urbantz_prep: 'urbantz-prep-controle.mjs', reflex_prep: 'reflex-prep-controle.mjs' }
+const JOBS = { chargements: ['chargements'], urbantz_prep: ['urbantz_prep'], reflex_prep: ['reflex_prep'], prep_full: ['chargements', 'urbantz_prep', 'reflex_prep'] }
+const frDate = j => { const [y, m, d] = j.split('-'); return `${d}/${m}/${y.slice(2)}` }
+
+const { data: pend, error } = await sb.from('robot_jobs').select('*').eq('status', 'pending').order('created_at').limit(1)
+if (error) { console.log('Lecture impossible :', error.message); process.exit(0) }
+if (!pend?.length) process.exit(0)
+const job = pend[0]
+// Réservation : un seul exécutant (la mise à jour ne réussit que si la tâche est encore « pending »)
+const { data: got } = await sb.from('robot_jobs').update({ status: 'running', started_at: new Date().toISOString(), log: 'Démarrage…' }).eq('id', job.id).eq('status', 'pending').select()
+if (!got?.length) process.exit(0)
+
+let log = ''
+const push = async (txt, force) => {
+  log += txt
+  if (log.length > 60000) log = log.slice(-60000)
+  if (force || Date.now() - (push.t || 0) > 15000) { push.t = Date.now(); await sb.from('robot_jobs').update({ log: log.slice(-8000) }).eq('id', job.id) }
+}
+const download = async f => {
+  const r = await fetch(`https://api.github.com/repos/Victor-doneo/tournees-app/contents/scripts/${f}?ref=main`, { headers: { Accept: 'application/vnd.github.raw' } })
+  if (!r.ok) throw new Error(`téléchargement de ${f} impossible (${r.status})`)
+  writeFileSync(f, await r.text())
+}
+const run = (script, env) => new Promise(resolve => {
+  const p = spawn('node', [script], { env: { ...process.env, ...env } })
+  const to = setTimeout(() => { p.kill('SIGKILL'); push('\n[délai de 90 min dépassé : arrêt]\n') }, 90 * 60 * 1000)
+  p.stdout.on('data', d => push(String(d))); p.stderr.on('data', d => push(String(d)))
+  p.on('close', code => { clearTimeout(to); resolve(code) })
+})
+
+let ok = true
+try {
+  for (const step of JOBS[job.job]) {
+    const f = SCRIPTS[step]
+    await download(f)
+    await push(`\n=== ${step} (${job.jour}) ===\n`, true)
+    const code = await run(f, { DATE_LIV: step === 'chargements' ? frDate(job.jour) : job.jour })
+    if (code !== 0) { ok = false; await push(`\n[${step} : échec, code ${code}]\n`); break }
+    // Le robot chargements s'arrête sans rien enregistrer en cas de problème (code 1) ; sinon on enchaîne
+  }
+} catch (e) { ok = false; await push(`\n[erreur : ${e.message}]\n`) }
+await sb.from('robot_jobs').update({ status: ok ? 'done' : 'error', finished_at: new Date().toISOString(), log: log.slice(-8000) }).eq('id', job.id)
