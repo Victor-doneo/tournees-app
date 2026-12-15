@@ -74,7 +74,13 @@ export default function ReflexNonValidees() {
         </div>
         <label style={{ fontSize: 12 }}><input type="checkbox" checked={masquerLivres} onChange={e => setMasquerLivres(e.target.checked)} /> Manquants uniquement</label>
         <button className="btn btn-ghost btn-sm" onClick={() => { const t = parTour.map(([tour, l]) => `${codeSf(tour)} : ` + l.map(r => `${r.reference} - ${resultat(r).txt}`).join(', ')).join(' / '); navigator.clipboard?.writeText(t) }}>Copier</button>
-        <select value={jour} onChange={e => charger(e.target.value)} style={{ fontSize: 12 }}>{jours.map(d => <option key={d} value={d}>{fr(d)}</option>)}</select>
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          {jours.slice(0, 6).map(d => {
+            const act = d === jour
+            const lib = new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'numeric' })
+            return <button key={d} onClick={() => charger(d)} style={{ border: act ? '1px solid var(--accent, #2563eb)' : '1px solid var(--gray-200, #e5e7eb)', background: act ? 'var(--accent, #2563eb)' : 'transparent', color: act ? '#fff' : 'var(--gray-600, #4b5563)', borderRadius: 999, padding: '4px 11px', fontSize: 12, fontWeight: act ? 600 : 500, cursor: 'pointer' }}>{lib}</button>
+          })}
+        </div>
         <button className="btn btn-ghost btn-sm" onClick={() => charger(jour)}><RefreshCw size={14} /> Actualiser</button>
       </div>
       {err && <div style={{ padding: 14, color: 'var(--red)' }}>{err}</div>}
