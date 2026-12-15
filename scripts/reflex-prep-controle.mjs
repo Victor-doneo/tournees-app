@@ -9,9 +9,10 @@ const sb = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
 let jour = DATE_LIV
 if (!jour) { const { data } = await sb.from('reflex_prep_non_validees').select('jour_livraison').order('jour_livraison', { ascending: false }).limit(1); jour = data?.[0]?.jour_livraison }
 if (!jour) { console.log('Aucune référence non validée en base : rien à contrôler'); process.exit(0) }
-const { data: refs, error: re } = await sb.from('reflex_prep_non_validees').select('id, reference, reflex_controle_at').eq('jour_livraison', jour)
+const { data: refs, error: re } = await sb.from('reflex_prep_non_validees').select('id, reference, reflex_controle_at, urbantz_statut').eq('jour_livraison', jour)
 if (re) { console.log('Lecture impossible (migration à jour ?) :', re.message); process.exit(1) }
-const bps = [...new Set((refs || []).filter(r => process.env.FORCE || !r.reflex_controle_at).map(r => r.reference))].filter(b => !process.env.BPS || process.env.BPS.split(',').includes(b))
+const bps = [...new Set((refs || []).filter(r => r.urbantz_statut !== 'DELIVERED' || process.env.ALL) // colis déjà livrés (Urbantz) : inutile de les chercher dans REFLEX
+  .filter(r => process.env.FORCE || !r.reflex_controle_at).map(r => r.reference))].filter(b => !process.env.BPS || process.env.BPS.split(',').includes(b))
 console.log(`${bps.length} référence(s) à contrôler pour la livraison du ${jour}`)
 if (!bps.length) process.exit(0)
 
