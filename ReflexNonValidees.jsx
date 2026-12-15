@@ -5,7 +5,7 @@ import { RefreshCw, Boxes, Play } from 'lucide-react'
 const fr = d => d ? new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }) : ''
 
 // Références non validées dans REFLEX (chargements à icône violette), avec leur emplacement dans le dernier relevé de stock
-export default function ReflexNonValidees() {
+export default function ReflexNonValidees({ onJour }) {
   const [rows, setRows] = useState([])
   const [jour, setJour] = useState('')
   const [jours, setJours] = useState([])
@@ -30,7 +30,7 @@ export default function ReflexNonValidees() {
     // par défaut : le dernier jour déjà contrôlé (sinon le plus récent)
     const controle = (lst || []).find(r => r.reflex_controle_at)?.jour_livraison
     const j = (typeof choisi === 'string' && choisi) || controle || dj[0] || ''
-    setJour(j)
+    setJour(j); onJour?.(j)
     if (!j) { setRows([]); setLoading(false); return }
     const { data } = await supabase.from('reflex_prep_non_validees').select('*').eq('jour_livraison', j).order('tour_code').order('reference')
     setRows(data || []); setReleve(data?.[0]?.releve_at || '')

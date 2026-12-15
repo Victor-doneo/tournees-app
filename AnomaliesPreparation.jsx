@@ -7,18 +7,18 @@ export default function AnomaliesPreparation() {
   const [data, setData] = useState([]) // [{ tour, parcels: [{ barcode, lastWrongTour }] }]
   const [loading, setLoading] = useState(true)
   const [filter, setFilter] = useState('')
+  const [jour, setJour] = useState('') // jour de livraison choisi dans le sélecteur du haut (valable pour le contrôle et les chargements)
 
-  useEffect(() => { fetchData() }, [])
+  useEffect(() => { if (jour) fetchData() }, [jour])
 
   async function fetchData() {
     setLoading(true)
 
-    // Tournées des 7 derniers jours, archivées ou non : les manquants au contrôle ne disparaissent pas à l'archivage
-    const depuis = new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10)
+    // Tournées du jour choisi, archivées ou non : les manquants au contrôle ne disparaissent pas à l'archivage
     const { data: tours } = await supabase
       .from('tours')
       .select('id, name, reference_id, delivery_date_id, archived, status, tours_references(name), delivery_dates!inner(delivery_date)')
-      .gte('delivery_dates.delivery_date', depuis)
+      .eq('delivery_dates.delivery_date', jour)
       .order('delivery_date_id', { ascending: false })
 
     if (!tours || tours.length === 0) { setData([]); setLoading(false); return }
@@ -59,7 +59,7 @@ export default function AnomaliesPreparation() {
         <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
           <div>
             <h2 className="page-title">Anomalies préparation</h2>
-            <p className="page-subtitle">Colis manquants au contrôle (tournées des 7 derniers jours, archivées comprises)</p>
+            <p className="page-subtitle">Colis manquants au contrôle (jour choisi, tournées archivées comprises)</p>
           </div>
           <button className="btn btn-ghost btn-sm" onClick={fetchData} style={{ paddingTop: 4 }}>
             <RefreshCw size={14} /> Actualiser
@@ -68,7 +68,7 @@ export default function AnomaliesPreparation() {
       </div>
 
       <div className="page-body">
-        <ReflexNonValidees />
+        <ReflexNonValidees onJour={setJour} />
         {/* Résumé */}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: 12, marginBottom: 20 }}>
           <div style={{ background: 'var(--white)', borderRadius: 'var(--radius)', border: '1px solid var(--gray-200)', borderTop: '3px solid var(--red)', padding: '14px 16px', boxShadow: 'var(--shadow-sm)' }}>
