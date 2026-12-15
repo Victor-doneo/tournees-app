@@ -21,7 +21,9 @@ export default function ReflexNonValidees() {
     setLoading(true); setErr('')
     const { data: lst, error } = await supabase.from('reflex_prep_non_validees').select('jour_livraison, reflex_controle_at').order('jour_livraison', { ascending: false }).limit(5000)
     if (error) { setErr(`${error.message} (migration supabase_migration_prep_non_validees.sql lancée ?)`); setLoading(false); return }
-    const dj = [...new Set((lst || []).map(r => r.jour_livraison))].slice(0, 14)
+    const auj = new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/Paris' })
+    const dem = new Date(new Date(`${auj}T12:00:00Z`).getTime() + 864e5).toISOString().slice(0, 10)
+    const dj = [...new Set([dem, auj, ...(lst || []).map(r => r.jour_livraison)])].sort().reverse().slice(0, 14) // aujourd'hui et demain toujours proposés
     setJours(dj)
     // par défaut : le dernier jour déjà contrôlé (sinon le plus récent)
     const controle = (lst || []).find(r => r.reflex_controle_at)?.jour_livraison
@@ -101,14 +103,14 @@ export default function ReflexNonValidees() {
   }
   const [masquerLivres, setMasquerLivres] = useState(true)
   const parTour = useMemo(() => { const m = new Map(); for (const r of rows.filter(r => !(masquerLivres && resultat(r).ok))) m.set(r.tour_code || '?', [...(m.get(r.tour_code || '?') || []), r]); return [...m] }, [rows, masquerLivres])
-  if (!loading && !err && !rows.length) return null
+  if (!loading && !err && !jours.length) return null
 
   return (
     <div className="card" style={{ marginBottom: 20, overflow: 'hidden' }}>
       <div className="card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
         <div>
           <div className="card-title">Références non validées dans REFLEX{jour ? ` — livraison du ${fr(jour)}` : ''}</div>
-          <div style={{ fontSize: 12, color: 'var(--gray-400)', marginTop: 1 }}>Chargements à icône violette · {rows.length} référence(s){releve ? ` · relevé à ${new Date(releve).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Paris' })}` : ''}{stock.__jour ? ` · stock du ${stock.__jour.split('-').reverse().join('/')}` : ''}</div>
+          <div style={{ fontSize: 12, color: 'var(--gray-400)', marginTop: 1 }}>{rows.length ? `${rows.length} référence(s) non validée(s)` : 'Aucun relevé pour ce jour : clique sur « Mettre à jour »'}{releve ? ` · relevé à ${new Date(releve).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Paris' })}` : ''}{stock.__jour ? ` · stock du ${stock.__jour.split('-').reverse().join('/')}` : ''}</div>
         </div>
         <label style={{ fontSize: 12 }}><input type="checkbox" checked={masquerLivres} onChange={e => setMasquerLivres(e.target.checked)} /> Manquants uniquement</label>
         <button className="btn btn-ghost btn-sm" onClick={() => { const t = parTour.map(([tour, l]) => `${codeSf(tour)} : ` + l.map(r => `${r.reference} - ${resultat(r).txt}`).join(', ')).join(' / '); navigator.clipboard?.writeText(t) }}>Copier</button>
