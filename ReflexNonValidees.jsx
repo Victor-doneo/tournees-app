@@ -11,6 +11,8 @@ export default function ReflexNonValidees() {
   const [jours, setJours] = useState([])
   const [stock, setStock] = useState({})
   const [releve, setReleve] = useState('')
+  const [prev, setPrev] = useState({}) // référence -> dernière tournée précédente où le colis a été scanné
+  const [ctrl, setCtrl] = useState([]) // manquants au contrôle (parcels « Non réceptionné ») du jour
   const [refs, setRefs] = useState([])
   const [job, setJob] = useState(null) // dernière demande de mise à jour (robot_jobs)
   const [majErr, setMajErr] = useState('')
@@ -32,18 +34,36 @@ export default function ReflexNonValidees() {
     if (!j) { setRows([]); setLoading(false); return }
     const { data } = await supabase.from('reflex_prep_non_validees').select('*').eq('jour_livraison', j).order('tour_code').order('reference')
     setRows(data || []); setReleve(data?.[0]?.releve_at || '')
-    // emplacement dans le dernier relevé de stock (par lots de références)
-    const { data: run } = await supabase.from('stock_runs').select('jour').order('jour', { ascending: false }).limit(1)
-    const sj = run?.[0]?.jour
+    // stock de la veille (J-1), à défaut J-2
+    const dec = n => new Date(new Date(`${j}T12:00:00Z`).getTime() - n * 864e5).toISOString().slice(0, 10)
+    const { data: runs } = await supabase.from('stock_runs').select('jour').in('jour', [dec(1), dec(2)])
+    const sj = [dec(1), dec(2)].find(d => (runs || []).some(x => x.jour === d))
     const m = {}
+    const refs = [...new Set((data || []).map(r => r.reference))]
     if (sj) {
-      const refs = [...new Set((data || []).map(r => r.reference))]
       for (let i = 0; i < refs.length; i += 100) {
         const { data: st } = await supabase.from('stock_snapshots').select('reference, emplacement, extra').eq('jour', sj).in('reference', refs.slice(i, i + 100))
         for (const s of st || []) (m[s.reference] = m[s.reference] || []).push({ emp: s.emplacement, qual: s.extra?.qualite })
       }
-      m.__jour = sj
     }
+    m.__jour = sj || ''
+    // colis déjà présent (et scanné) sur une tournée antérieure
+    const pv = {}
+    for (let i = 0; i < refs.length; i += 100) {
+      const { data: ps } = await supabase.from('parcels').select('id, barcode, tours(name, delivery_dates(delivery_date))').in('barcode', refs.slice(i, i + 100)).eq('excluded', false)
+      const av = (ps || []).filter(p => p.tours?.delivery_dates?.delivery_date && p.tours.delivery_dates.delivery_date < j)
+      const ids = av.map(p => p.id)
+      const scanned = new Set()
+      for (let k = 0; k < ids.length; k += 100) {
+        const { data: sc } = await supabase.from('scan_events').select('parcel_id').in('parcel_id', ids.slice(k, k + 100)).in('result_type', ['ok', 'already_scanned'])
+        for (const x of sc || []) scanned.add(x.parcel_id)
+      }
+      for (const p of av) { const d = p.tours.delivery_dates.delivery_date; if (!pv[p.barcode] || d > pv[p.barcode].date) pv[p.barcode] = { tour: String(p.tours.name || '').split(' - ')[0], date: d, scanne: scanned.has(p.id) || !!pv[p.barcode]?.scanne } }
+    }
+    setPrev(pv)
+    // manquants au contrôle (colis « Non réceptionné » des tournées du jour)
+    const { data: cp } = await supabase.from('parcels').select('barcode, tours!inner(name, delivery_dates!inner(delivery_date))').eq('tours.delivery_dates.delivery_date', j).eq('reception_status', 'Non réceptionné').eq('excluded', false).limit(5000)
+    setCtrl((cp || []).map(p => ({ barcode: p.barcode, tour: String(p.tours?.name || '').split(' - ')[0] })))
     setStock(m); setLoading(false)
   }
   useEffect(() => { charger(); supabase.from('tours_references').select('name, name_supplier, urbantz_alias').then(({ data }) => setRefs(data || [])) }, [])
@@ -64,7 +84,7 @@ export default function ReflexNonValidees() {
     const en = await lireJob()
     if (en && ['pending', 'running'].includes(en.status)) return
     if (!jour) return
-    const { error } = await supabase.from('robot_jobs').insert({ job: jour >= new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/Paris' }) ? 'chargements' : 'prep_full', jour })
+    const { error } = await supabase.from('robot_jobs').insert({ job: 'prep_light', jour })
     if (error) { setMajErr(error.message); return }
     await lireJob()
   }
@@ -128,7 +148,7 @@ export default function ReflexNonValidees() {
       {loading ? <div className="loading-center" style={{ padding: 24 }}><div className="spinner dark" /></div> : (
         <div style={{ overflowX: 'auto' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
-            <thead><tr style={{ textAlign: 'left', color: 'var(--gray-500)', fontSize: 12 }}><th style={{ padding: '8px 16px' }}>Tournée</th><th>Référence</th><th>Résultat</th><th>Urbantz</th><th>Emplacement en stock</th></tr></thead>
+            <thead><tr style={{ textAlign: 'left', color: 'var(--gray-500)', fontSize: 12 }}><th style={{ padding: '8px 16px' }}>Tournée</th><th>Référence</th><th>Stock {stock.__jour ? `du ${stock.__jour.split('-').reverse().join('/')}` : '(non dispo)'}</th><th>Tournée précédente</th><th>Mouvements Victor Amblard</th></tr></thead>
             <tbody>
               {parTour.flatMap(([tour, lst]) => lst.map((r, i) => {
                 const st = stock[r.reference]
@@ -136,9 +156,9 @@ export default function ReflexNonValidees() {
                   <tr key={r.id} style={{ borderTop: i === 0 ? '2px solid var(--gray-200, #e5e7eb)' : '1px solid var(--gray-100)' }}>
                     <td style={{ padding: '7px 16px', fontWeight: 600 }}>{i === 0 ? `${codeSf(tour)}${codeSf(tour) !== tour ? ` (${tour})` : ''} · ${lst.length}` : ''}</td>
                     <td><code>{r.reference}</code></td>
-                    <td>{(() => { const x = resultat(r); return <span style={{ fontWeight: 600, color: x.nr ? '#dc2626' : x.ok ? '#059669' : undefined }}>{x.txt}</span> })()}</td>
-                    <td style={{ fontSize: 12 }}>{r.urbantz_statut ? `${r.urbantz_statut}${r.urbantz_date ? ' ' + r.urbantz_date : ''}` : '—'}</td>
                     <td>{st ? st.map((s, k) => <span key={k} style={{ marginRight: 10 }}><Boxes size={12} style={{ verticalAlign: -1 }} /> {s.emp || '—'}{s.qual ? ` (${s.qual})` : ''}</span>) : <span style={{ color: 'var(--gray-400)' }}>pas dans le stock</span>}</td>
+                    <td style={{ fontSize: 12 }}>{(() => { const pv = prev[r.reference]; if (!pv || !pv.scanne) return <span style={{ color: 'var(--gray-400)' }}>—</span>; const l = `${pv.tour} du ${pv.date.split('-').reverse().slice(0, 2).join('/')}`; return r.urbantz_statut === 'NOT_DELIVERED' ? <span style={{ fontWeight: 600, color: '#d97706' }}>Livraison impossible ({l})</span> : <span>Colis livré : vérifier Urbantz ({l})</span> })()}</td>
+                    <td style={{ fontSize: 12 }}>{!r.reflex_controle_at ? <span style={{ color: 'var(--gray-400)' }}>—</span> : r.reflex_statut === 'nr' ? <span style={{ fontWeight: 600, color: '#dc2626' }}>Aucun mouvement</span> : <span><b>{r.reflex_statut === 'receptionne' ? 'Expédié avant la tournée' : 'Reçu, non expédié'}</b>{r.reflex_reception ? ` · ${String(r.reflex_reception).slice(0, 90)}` : ''}</span>}</td>
                   </tr>
                 )
               }))}
@@ -146,6 +166,32 @@ export default function ReflexNonValidees() {
           </table>
         </div>
       )}
+      {!loading && jour && (() => {
+        const B = new Map(rows.map(r => [r.reference, r.tour_code]))
+        const A = new Map(ctrl.map(c => [c.barcode, c.tour]))
+        const confirmes = [...A.keys()].filter(k => B.has(k))
+        const ctrlSeul = [...A].filter(([k]) => !B.has(k))
+        const reflexSeul = [...B].filter(([k]) => !A.has(k))
+        const liste = (titre, l, note) => (
+          <div style={{ flex: '1 1 320px', minWidth: 280 }}>
+            <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 4 }}>{titre} · {l.length}</div>
+            <div style={{ fontSize: 11, color: 'var(--gray-400)', marginBottom: 4 }}>{note}</div>
+            <div style={{ maxHeight: 260, overflowY: 'auto', border: '1px solid var(--gray-100)', borderRadius: 6 }}>
+              {l.length ? l.map(([k, t]) => <div key={k} style={{ display: 'flex', gap: 10, padding: '4px 10px', borderBottom: '1px solid var(--gray-100)', fontSize: 12 }}><b style={{ width: 52 }}>{codeSf(t)}</b><code>{k}</code></div>) : <div style={{ padding: 10, fontSize: 12, color: 'var(--gray-400)' }}>Aucun écart</div>}
+            </div>
+          </div>
+        )
+        return (
+          <div style={{ borderTop: '2px solid var(--gray-200, #e5e7eb)', padding: 16 }}>
+            <div style={{ fontWeight: 700, marginBottom: 2 }}>Écarts : manquants au contrôle ↔ non validés dans les chargements REFLEX</div>
+            <div style={{ fontSize: 12, color: 'var(--gray-500)', marginBottom: 10 }}>{fr(jour)} · {A.size} manquant(s) au contrôle · {B.size} non validé(s) REFLEX · {confirmes.length} confirmé(s) des deux côtés</div>
+            <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap' }}>
+              {liste('Manquants au contrôle, pas dans les chargements', ctrlSeul, 'Validés (ou absents) dans REFLEX alors que le contrôle les voit manquants')}
+              {liste('Dans les chargements, pas manquants au contrôle', reflexSeul, 'Non validés dans REFLEX mais réceptionnés (ou non contrôlés) chez Superflash')}
+            </div>
+          </div>
+        )
+      })()}
     </div>
   )
 }
