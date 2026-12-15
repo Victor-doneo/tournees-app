@@ -187,7 +187,7 @@ for (const c of violets.filter(c => !process.env.TOURS || process.env.TOURS.spli
   const first = [...seen.values()][0]
   if (first) { let calme = 0; for (let i = 0; i < 40 && calme < 2; i++) { await page.mouse.move(first.xs[5] + 40, first.y + 10); await page.mouse.wheel(0, 700); await sleep(450); const n = await lire(); calme = n ? 0 : calme + 1 } }
   // 2e passage : retour en haut puis nouveau défilement lent, car les icônes des lignes se chargent parfois après le texte
-  if (first) { await page.mouse.move(first.xs[5] + 40, first.y + 10); for (let i = 0; i < 6; i++) { await page.mouse.wheel(0, -3000); await sleep(200) } await sleep(800); await lire(); for (let i = 0; i < 40; i++) { await page.mouse.move(first.xs[5] + 40, first.y + 10); await page.mouse.wheel(0, 450); await sleep(900); await lire() } }
+  if (first) { await page.mouse.move(first.xs[5] + 40, first.y + 10); for (let i = 0; i < 6; i++) { await page.mouse.wheel(0, -3000); await sleep(200) } await sleep(800); await lire(); for (let i = 0, max = Math.ceil(seen.size * 28 / 450) + 2; i < max; i++) { await page.mouse.move(first.xs[5] + 40, first.y + 10); await page.mouse.wheel(0, 450); await sleep(900); await lire() } }
   if (process.env.DUMP) {
     const mark = new Set(String(process.env.MARK || '').split(','))
     for (const r of seen.values()) console.log(`  DUMP ${tour} ${mark.has(r.cells[5]) ? '*' : ' '} ${r.cells[5]} | cells[6..16]=${JSON.stringify(r.cells.slice(6, 17).map(x => String(x).slice(0, 14)))} | icônes[10..16]=${JSON.stringify(r.sigs.slice(10, 17).map(x => ((x || '').match(/sh=([0-9A-Fa-f]{6})/) || [])[1] || (x ? 'autre' : '')))}`)
