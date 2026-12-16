@@ -444,6 +444,16 @@ try {
           if (alt.found) { status = 'receptionne'; line = `${alt.date} (Recherche article)`; console.log(`Vérif BP ${bp} -> receptionne (Recherche article, ${ARTICLE_USER} le ${alt.date})`) }
         } catch (e) { checkFailed = true; console.log(`  Recherche article ${bp} : erreur ${e.message}`); await closeResults() }
       }
+      // Dernier recours : le colis est en stock (emplacement hors tournée) dans un relevé de stock postérieur à la tournée = bien rentré dans REFLEX
+      if (status !== 'receptionne') {
+        try {
+          const jMin = v.labels.map(l => String(l.task_date)).sort().pop()
+          const tours = new Set(v.labels.map(l => String(l.tour_code || '').toUpperCase()))
+          const { data: st } = await sb.from('stock_snapshots').select('jour, emplacement').in('reference', [...new Set([bp, ...v.labels.map(l => String(l.barcode).trim())])]).gte('jour', jMin).order('jour', { ascending: false }).limit(5)
+          const hit = (st || []).find(x => x.emplacement && !tours.has(String(x.emplacement).toUpperCase()))
+          if (hit) { status = 'receptionne'; line = `${hit.jour.split('-').reverse().join('/')} (en stock ${hit.emplacement})`; console.log(`Vérif BP ${bp} -> receptionne (en stock ${hit.emplacement} au ${hit.jour})`) }
+        } catch (e) { console.log(`  Contrôle stock ${bp} : ${e.message}`) }
+      }
       vOut.push({ ...v, status, line, checkFailed })
     } catch (e) { console.log(`Vérif BP ${bp} : erreur ${e.message}`); await shot(`erreur-verif-${bp}`); await closeResults() }
   }
