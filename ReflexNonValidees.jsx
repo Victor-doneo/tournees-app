@@ -147,8 +147,8 @@ export default function ReflexNonValidees({ onJour }) {
       </div>
       {err && <div style={{ padding: 14, color: 'var(--red)' }}>{err}</div>}
       {majErr && <div style={{ padding: '8px 16px', color: 'var(--red)', fontSize: 13 }}>Mise à jour impossible : {majErr}</div>}
-      {enCours && <div style={{ padding: '8px 16px', fontSize: 13, background: 'var(--gray-50, #f9fafb)', color: 'var(--gray-600, #4b5563)' }}>Mise à jour du {fr(job.jour)} en cours : {job.status === 'pending' ? 'en attente du serveur (moins d’une minute)' : libEtape}. La vue se recharge toute seule à la fin.</div>}
-      {job && job.status === 'error' && job.jour === jour && <div style={{ padding: '8px 16px', fontSize: 13, color: 'var(--red)' }}>La dernière mise à jour ({fr(job.jour)}) a échoué (écran REFLEX bloqué) : la vue garde le relevé précédent, qui reste valable.</div>}
+      {enCours && <div style={{ padding: '8px 16px', fontSize: 13, background: 'var(--gray-50, #f9fafb)', color: 'var(--gray-600, #4b5563)' }}>Mise à jour du {fr(job.jour)} en cours : {job.status === 'pending' ? (() => { const m = Math.max(0, Math.round((Date.now() - new Date(job.created_at).getTime()) / 60000)); return m < 2 ? 'en attente du serveur' : `en attente du serveur depuis ${m} min (un autre robot occupe REFLEX, la file avance toute seule)` })() : libEtape}. La vue se recharge toute seule à la fin.</div>}
+      {job && job.status === 'error' && job.jour === jour && <div style={{ padding: '8px 16px', fontSize: 13, color: 'var(--red)' }}>La dernière mise à jour ({fr(job.jour)}) a échoué ({(String(job.log || '').match(/\[erreur[^\]]*\]|Écran HFCG01 NON ouvert|Zone de recherche[^\n]*|délai de 90 min[^\n]*/) || ['écran REFLEX bloqué'])[0]}, après 2 tentatives) : la vue garde le relevé précédent, qui reste valable.</div>}
       {loading ? <div className="loading-center" style={{ padding: 24 }}><div className="spinner dark" /></div> : (
         <div style={{ overflowX: 'auto' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>

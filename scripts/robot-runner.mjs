@@ -12,10 +12,11 @@ const SCRIPTS = { chargements: 'reflex-chargements.mjs', urbantz_prep: 'urbantz-
 const JOBS = { chargements: ['chargements'], urbantz_prep: ['urbantz_prep'], reflex_prep: ['reflex_prep'], prep_full: ['chargements', 'urbantz_prep', 'reflex_prep'], prep_light: ['chargements', 'urbantz_prep', 'reflex_prep'], kizeo_explore: ['kizeo_explore'], groupage_explore: ['groupage_explore'], kizeo_web_explore: ['kizeo_web_explore'] }
 const frDate = j => { const [y, m, d] = j.split('-'); return `${d}/${m}/${y.slice(2)}` }
 
-const { data: pend, error } = await sb.from('robot_jobs').select('*').eq('status', 'pending').order('created_at').limit(1)
+const { data: pend, error } = await sb.from('robot_jobs').select('*').eq('status', 'pending').order('created_at').limit(20)
 if (error) { console.log('Lecture impossible :', error.message); process.exit(0) }
-if (!pend?.length) process.exit(0)
-const job = pend[0]
+// Type de tâche inconnu de cette version du runner : on le laisse « pending » (une version plus récente le traitera) et on passe à la suivante
+const job = (pend || []).find(j => Array.isArray(JOBS[j.job]))
+if (!job) process.exit(0)
 // Réservation : un seul exécutant (la mise à jour ne réussit que si la tâche est encore « pending »)
 const { data: got } = await sb.from('robot_jobs').update({ status: 'running', started_at: new Date().toISOString(), log: 'Démarrage…' }).eq('id', job.id).eq('status', 'pending').select()
 if (!got?.length) process.exit(0)
@@ -44,7 +45,9 @@ try {
     const f = SCRIPTS[step]
     await download(f)
     await push(`\n=== ${step} (${job.jour}) ===\n`, true)
-    const code = await run(f, { DATE_LIV: step === 'chargements' ? frDate(job.jour) : job.jour, ...(step === 'kizeo_explore' ? { FORM_NAME: '02 - Colis sans', COMPACT: '1' } : {}), ...(step === 'kizeo_web_explore' ? { FORM_ID: '1036271' } : {}), ...(step === 'groupage_explore' ? { GROUPAGE: '230803', JOURS: '7' } : {}) })
+    const envStep = { DATE_LIV: step === 'chargements' ? frDate(job.jour) : job.jour, ...(step === 'kizeo_explore' ? { FORM_NAME: '02 - Colis sans', COMPACT: '1' } : {}), ...(step === 'kizeo_web_explore' ? { FORM_ID: '1036271' } : {}), ...(step === 'groupage_explore' ? { GROUPAGE: '230803', JOURS: '7' } : {}) }
+    let code = await run(f, envStep)
+    if (code !== 0) { await push(`\n[${step} : échec (code ${code}), nouvelle tentative dans 90 s]\n`, true); await new Promise(r => setTimeout(r, 90000)); await push(`\n=== ${step} (${job.jour}) — 2e tentative ===\n`, true); code = await run(f, envStep) }
     if (code !== 0) { ok = false; await push(`\n[${step} : échec, code ${code}]\n`); break }
     // Le robot chargements s'arrête sans rien enregistrer en cas de problème (code 1) ; sinon on enchaîne
   }
