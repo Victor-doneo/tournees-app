@@ -19,7 +19,7 @@ if (e1) { console.log('Lecture groupages impossible :', e1.message); process.exi
 const since = iso(new Date(Date.now() - 14 * 864e5))
 const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(new Date()) // la réception n'existe dans REFLEX qu'à partir du jour de chargement
 const since4 = iso(new Date(Date.now() - 4 * 864e5))
-const qSans = cols => sb.from('groupages').select('*').or(`numero_reception.is.null,${cols}and(manquants_nb.is.null,date_chargement.gte.${since4})`).gte('date_chargement', since).lte('date_chargement', today).order('date_chargement', { ascending: false }).limit(40)
+const qSans = cols => sb.from('groupages').select('*').or(`numero_reception.is.null,reception_reflex.is.null,${cols}and(manquants_nb.is.null,date_chargement.gte.${since4})`).gte('date_chargement', since).lte('date_chargement', today).order('date_chargement', { ascending: false }).limit(40)
 let { data: sans, error: e2 } = await qSans('colis_attendus.is.null,')
 if (e2) { console.log('colonne colis_attendus absente (migration supabase_migration_groupages_colis.sql à lancer) :', e2.message); ({ data: sans } = await qSans('')) }
 // Un groupage déjà contrôlé il y a moins de 25 min n'est pas relu (sinon le navigateur serait occupé en permanence et bloquerait les autres contrôles REFLEX)
@@ -263,7 +263,8 @@ async function traiter({ g, decl }) {
     const attendus = parseInt(hit[ri + 1]) || 0, recus = parseInt(hit[ri + 2]) || 0, manquants = parseInt(hit[ri + 3]) || 0
     console.log(`  ${g.groupage} : référence ${ref}, attendus ${attendus}, réceptionnés ${recus}, manquants ${manquants}`)
     const valide = !!(hit[ri + 9] || '').trim() // « Date validation réception » renseignée : les manquants sont définitifs
-    const res = { ref, attendus, recus, manquants, valide, bp: [], dates: null }
+    const recepNum = /^\d{6}$/.test((hit[ri - 1] || '').trim()) ? hit[ri - 1].trim() : null // colonne « Réception » de REFLEX (ex. 142309), juste avant la référence
+    const res = { ref, recepNum, attendus, recus, manquants, valide, bp: [], dates: null }
     if (decl && attendus > 0 && (recus === 0 || manquants >= attendus)) { // la réception n'a pas été faite dans REFLEX : on ne déclare rien
       console.log(`  ${g.groupage} : déclaration bloquée (${manquants} manquant(s) sur ${attendus} attendus, ${recus} réceptionné(s))`)
       return { error: `Réception non faite dans REFLEX (${manquants} manquant(s) sur ${attendus}) : déclaration bloquée`, ref, attendus }
@@ -372,7 +373,7 @@ try {
       if (decl) await sb.from('groupages').update({ decl_reflex_statut: 'erreur', decl_reflex_detail: r.error, decl_reflex_at: now, ...(r.ref ? { numero_reception: r.ref } : {}) }).eq('id', g.id)
       continue
     }
-    const patch = { numero_reception: r.ref, colis_attendus: r.attendus }
+    const patch = { numero_reception: r.ref, colis_attendus: r.attendus, ...(r.recepNum ? { reception_reflex: r.recepNum } : {}) }
     if (!decl && r.valide) { patch.manquants_nb = r.manquants; patch.manquants_bp = r.bp }
     if (decl) {
       patch.manquants_nb = r.manquants

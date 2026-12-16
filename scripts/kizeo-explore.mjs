@@ -28,11 +28,14 @@ const walk = (fields, d = 0) => { for (const [k, v] of Object.entries(fields || 
   if (v.fields) walk(v.fields, d + 1) } }
 walk(Array.isArray(fl) ? Object.fromEntries(fl) : fl)
 // 3 dernières réponses (pour voir des valeurs réelles) — champs seulement, sans photos
+if (!COMPACT) {
 const dr = await fetch(`${base}/forms/${f.id}/data/advanced`, { method: 'POST', headers: { ...h, 'Content-Type': 'application/json' }, body: JSON.stringify({ onlyFinished: true, order: [{ col: 'creation', type: 'DESC' }], limit: 3 }) })
 const dj = await dr.json().catch(() => ({}))
 console.log('\n=== 3 dernières réponses (structure brute, tronquée) ===')
 console.log('statut', dr.status, '| clés :', Object.keys(dj || {}).join(', '))
 for (const r of (dj?.data || []).slice(0, 3)) { console.log(JSON.stringify(r, (k, v) => (typeof v === 'string' && v.length > 60 ? v.slice(0, 60) + '…' : v)).slice(0, 1500)) }
+
+}
 
 // Liste externe utilisée par le champ « SR » (les champs Mail plateforme / MZ / RDS en dépendent)
 const srList = COMPACT ? null : def.fields?.sr?.list_id

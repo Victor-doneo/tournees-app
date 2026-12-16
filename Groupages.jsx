@@ -237,7 +237,7 @@ export default function Groupages() {
                     <td>{r.liv.date ? <span style={r.liv.ecart ? { color: '#d97706', fontWeight: 700 } : undefined} title={r.liv.ecart ? 'Date de chargement inhabituelle pour ce numéro de groupage : à vérifier' : ''}>{JOURS[r.liv.dow].slice(0, 3)} {fr(r.liv.date).slice(0, 5)}{r.liv.ecart ? ' ⚠' : ''}</span> : '—'}</td>
                     <td>{fr(r.date_chargement)}</td>
                     <td><b>{r.groupage}</b></td>
-                    <td style={{ fontFamily: 'monospace' }}>{r.numero_reception || '—'}</td>
+                    <td style={{ fontFamily: 'monospace' }} title={r.numero_reception ? `Référence REFLEX : ${r.numero_reception}` : ''}>{r.reception_reflex || '—'}</td>
                     <td>{r.transporteur || '—'}</td>
                     <td>{r.colis_attendus != null ? r.colis_attendus : <span style={{ color: 'var(--gray-400)' }}>—</span>}</td>
                     <td>{r.poids != null ? String(r.poids).replace('.', ',') : '—'}</td>
