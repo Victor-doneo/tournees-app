@@ -9,13 +9,16 @@ import { createClient } from '@supabase/supabase-js'
 import fs from 'node:fs'
 const { KIZEO_USER, KIZEO_PASSWORD, KIZEO_COMPANY, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, KIZEO_ATT_WRITE, FORCE, ONLY_GROUPAGE } = process.env
 for (const [k, v] of Object.entries({ KIZEO_USER, KIZEO_PASSWORD, KIZEO_COMPANY, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY })) if (!v) { console.log(`Variable manquante : ${k}`); process.exit(0) }
-const WRITE = KIZEO_ATT_WRITE === '1'
 const COLIS = process.env.ATT_COLIS_EXEMPLE || '0000000000000' // champ obligatoire : aucun colis connu sans ligne de réception
 const sb = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
+// Envoi réel : variable KIZEO_ATT_WRITE=1 du serveur OU interrupteur robot_flags.kizeo_att_write = '1' (réglable depuis la base)
+const { data: flag } = await sb.from('robot_flags').select('value').eq('key', 'kizeo_att_write').maybeSingle()
+const ESSAI = process.env.KIZEO_ATT_ESSAI === '1' // job d'essai : jamais d'envoi réel, quel que soit l'interrupteur
+const WRITE = !ESSAI && (KIZEO_ATT_WRITE === '1' || flag?.value === '1')
 const FORM_ID = 1036271, SR = 'TA830 CCV PARIS SUD'
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit', weekday: 'short' }).formatToParts(new Date()).map(x => [x.type, x.value]))
-const dayISO = (!KIZEO_ATT_WRITE && process.env.DATE_TEST) || `${p.year}-${p.month}-${p.day}` // DATE_TEST : essai à blanc sur une autre date (ignoré en envoi réel)
+const dayISO = (ESSAI && process.env.DATE_TEST) || `${p.year}-${p.month}-${p.day}` // DATE_TEST : essai à blanc sur une autre date (ignoré en envoi réel)
 if (!FORCE && ['Sat', 'Sun'].includes(p.weekday)) { console.log('Week-end : rien à faire'); process.exit(0) }
 let q = sb.from('groupages').select('groupage, numero_reception, reception_reflex').eq('date_chargement', dayISO).is('numero_reception', null).is('reception_reflex', null).order('groupage')
 if (ONLY_GROUPAGE) q = q.eq('groupage', ONLY_GROUPAGE)
