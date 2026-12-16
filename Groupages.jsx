@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import * as XLSX from 'xlsx'
 import { supabase } from './supabase'
 import { Truck, Camera, Plus, Send, AlertTriangle, RotateCcw, Trash2, Download } from 'lucide-react'
@@ -9,6 +9,21 @@ const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' 
 const addDays = (d, n) => { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10) }
 const fr = d => d.split('-').reverse().join('/')
 const hhmm = t => (t ? String(t).slice(0, 5) : '')
+
+// Jour de livraison déduit du numéro de groupage : 2e chiffre (1 lundi … 6 samedi) ; si 0, on prend le 1er chiffre
+const JOURS = ['', 'Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi']
+function livraisonDe(r) {
+  const g = String(r.groupage || '')
+  const c = /^[1-6]$/.test(g[1] || '') ? Number(g[1]) : (g[1] === '0' && /^[1-6]$/.test(g[0] || '') ? Number(g[0]) : 0)
+  if (!c || !r.date_chargement) return { dow: 0, date: null, ecart: false }
+  // 1er jour >= date de chargement qui tombe le bon jour de la semaine
+  let d = r.date_chargement
+  for (let i = 0; i < 7; i++) { if (((new Date(d + 'T12:00:00Z').getUTCDay() + 6) % 7) + 1 === c) break; d = addDays(d, 1) }
+  const diff = Math.round((new Date(d + 'T12:00:00Z') - new Date(r.date_chargement + 'T12:00:00Z')) / 864e5)
+  // familles observées : 2xxxxx chargés le jour même ; 9xxxxx et x036xx chargés la veille ouvrée (vendredi pour un lundi)
+  const attendu = g[0] === '2' ? [0] : (g[0] === '9' || g.slice(1, 4) === '036') ? (c === 1 ? [3] : c === 6 ? [1] : [1]) : null
+  return { dow: c, date: d, ecart: attendu ? !attendu.includes(diff) : false }
+}
 const STATUT = { a_faire: ['À faire', '#6b7280'], demande: ['Demandée', '#b45309'], en_cours: ['En cours', '#1d4ed8'], fait: ['Fait', '#15803d'], erreur: ['Erreur', '#b91c1c'] }
 const Pill = ({ s, detail }) => { const [l, c] = STATUT[s] || STATUT.a_faire; return <span title={detail || ''} style={{ fontSize: 11, fontWeight: 600, color: c, border: `1px solid ${c}`, borderRadius: 10, padding: '1px 8px', whiteSpace: 'nowrap' }}>{l}</span> }
 // Champs à renseigner avant de pouvoir déclarer
@@ -163,7 +178,8 @@ export default function Groupages() {
     await patch(r.id, part === 'reflex' ? { decl_reflex_statut: 'demande', decl_reflex_detail: null } : { decl_kizeo_statut: 'demande', decl_kizeo_detail: null })
   }
 
-  const visibles = showDone ? rows : rows.filter(r => !isDone(r))
+  const visibles = (showDone ? rows : rows.filter(r => !isDone(r))).map(r => ({ ...r, liv: livraisonDe(r) }))
+    .sort((a, b) => (a.liv.date || '9999').localeCompare(b.liv.date || '9999') || String(a.groupage).localeCompare(String(b.groupage)))
   const masquees = rows.length - rows.filter(r => !isDone(r)).length
 
   return (
@@ -208,10 +224,17 @@ export default function Groupages() {
           : !visibles.length ? <div className="card" style={{ padding: 24, textAlign: 'center', color: 'var(--gray-400)' }}>{rows.length ? `Tous les groupages de la période sont déclarés (${masquees}). Cochez « Afficher les groupages déclarés » pour les voir.` : 'Aucun groupage sur la période'}</div>
           : (
             <div className="table-wrapper"><table>
-              <thead><tr><th>Chargement</th><th>Groupage</th><th>N° réception (REFLEX)</th><th>Transporteur</th><th>Colis attendus</th><th>Poids</th><th>Manquants</th><th>Présentation camion</th><th>Fin déchargement</th><th>CMR</th><th>Déclaration</th><th>ETA Kizeo</th><th>Défaillance</th>{canDelete && <th></th>}</tr></thead>
+              <thead><tr><th>Livraison</th><th>Chargement</th><th>Groupage</th><th>N° réception (REFLEX)</th><th>Transporteur</th><th>Colis attendus</th><th>Poids</th><th>Manquants</th><th>Présentation camion</th><th>Fin déchargement</th><th>CMR</th><th>Déclaration</th><th>ETA Kizeo</th><th>Défaillance</th>{canDelete && <th></th>}</tr></thead>
               <tbody>
-                {visibles.map(r => (
-                  <tr key={r.id}>
+                {visibles.map((r, i) => (
+                  <Fragment key={r.id}>
+                  {(i === 0 || visibles[i - 1].liv.date !== r.liv.date) && (
+                    <tr><td colSpan={20} style={{ background: 'var(--gray-50, #f9fafb)', fontWeight: 700, padding: '8px 12px', borderTop: '2px solid var(--gray-200, #e5e7eb)' }}>
+                      {r.liv.date ? `${JOURS[r.liv.dow]} ${fr(r.liv.date)}` : 'Jour de livraison non déductible du numéro'} <span style={{ fontWeight: 400, color: 'var(--gray-400)' }}>· {visibles.filter(x => x.liv.date === r.liv.date).length} groupage(s)</span>
+                    </td></tr>
+                  )}
+                  <tr>
+                    <td>{r.liv.date ? <span style={r.liv.ecart ? { color: '#d97706', fontWeight: 700 } : undefined} title={r.liv.ecart ? 'Date de chargement inhabituelle pour ce numéro de groupage : à vérifier' : ''}>{JOURS[r.liv.dow].slice(0, 3)} {fr(r.liv.date).slice(0, 5)}{r.liv.ecart ? ' ⚠' : ''}</span> : '—'}</td>
                     <td>{fr(r.date_chargement)}</td>
                     <td><b>{r.groupage}</b></td>
                     <td style={{ fontFamily: 'monospace' }}>{r.numero_reception || '—'}</td>
@@ -262,6 +285,7 @@ export default function Groupages() {
                     </td>
                     {canDelete && <td><button type="button" className="btn btn-ghost" style={{ color: 'var(--red, #b91c1c)', padding: '4px 6px' }} onClick={() => supprimer(r)} title="Supprimer ce groupage"><Trash2 size={15} /></button></td>}
                   </tr>
+                  </Fragment>
                 ))}
               </tbody>
             </table></div>
