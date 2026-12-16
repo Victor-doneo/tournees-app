@@ -34,12 +34,12 @@ try {
   await page.locator('#field-sr').click(T); await sleep(2000)
   const rech = page.locator('input[type=text]:visible').last(); if (await rech.count()) { await rech.fill('TA830', T).catch(() => {}); await sleep(1000) }
   await page.getByText(SR, { exact: false }).first().click(T); await sleep(2500)
-  // Groupage ou colis = Colis
-  const li = page.locator('#sub-for-groupage_ou_colis li[valueid="Colis"]').first()
-  if (await li.count()) await li.click(T); else await page.getByText('Colis', { exact: true }).first().click(T)
+  // Groupage ou colis = Groupage
+  const li = page.locator('#sub-for-groupage_ou_colis li[valueid="Groupage"]').first()
+  if (await li.count()) await li.click(T); else await page.getByText("Groupage", { exact: true }).first().click(T)
   await sleep(2500)
   const champs = await page.evaluate(() => [...document.querySelectorAll('[id^="field-"],[id^="sub-for-"],[id^="subform"],[id^="datetime-"]')].filter(e => e.offsetParent).slice(0, 60).map(e => `${e.tagName.toLowerCase()}#${e.id} | ${(e.innerText || '').trim().replace(/\s+/g, ' ').slice(0, 60)}`))
-  console.log('Champs visibles après le choix « Colis » :\n' + champs.join('\n'))
+  console.log('Champs visibles après le choix « Groupage » :\n' + champs.join('\n'))
   const txt = (await page.innerText('body').catch(() => '')).replace(/\s+/g, ' ')
   console.log('Texte du formulaire :', txt.replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '<mail>').slice(0, 1500))
   await page.screenshot({ path: 'kizeo-shots/att.png', fullPage: true }).catch(() => {})
