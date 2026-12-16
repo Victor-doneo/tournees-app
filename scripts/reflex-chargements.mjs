@@ -131,7 +131,10 @@ console.log(`Chargements du ${dateLiv} : ${chg.length}`)
 if (chg.length < 5) { console.log('Trop peu de chargements lus : arrêt (rien enregistré)'); await shot('chg-peu'); await browser.close(); process.exit(1) }
 const parSig = new Map(); for (const r of chg) { const k = (r.sigs[10] || '(vide)').slice(0, 40); parSig.set(k, (parSig.get(k) || 0) + 1) }
 console.log('Icônes % Avt :', JSON.stringify([...parSig]))
-const violets = process.env.VIOLET_ONLY ? chg.filter(r => (r.sigs[10] || '').includes(VIOLET)) : chg // par défaut : TOUS les chargements (VIOLET_ONLY=1 pour ne garder que les violets)
+// Chargements d'un autre jour (ex. jeudi affiché avec le mercredi) : inutile de les ouvrir
+const duJour = chg.filter(r => !/^\d{2}\/\d{2}\/\d{4}$/.test(r.cells[2] || '') || r.cells[2] === livComplet)
+if (duJour.length !== chg.length) console.log(`Chargements d'un autre jour ignorés : ${chg.filter(r => !duJour.includes(r)).map(r => `${r.cells[6]} (${r.cells[2]})`).join(', ')}`)
+const violets = process.env.VIOLET_ONLY ? duJour.filter(r => (r.sigs[10] || '').includes(VIOLET)) : duJour // par défaut : TOUS les chargements (VIOLET_ONLY=1 pour ne garder que les violets)
 console.log(`Chargements à ouvrir : ${violets.length} :`, violets.map(r => r.cells[6]).join(', '))
 
 // Fenêtre HFPE01 au-dessus de la liste des chargements : plusieurs façons de la fermer, vérifiées une à une
