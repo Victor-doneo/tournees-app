@@ -92,7 +92,18 @@ if (true) {
   const trouveDate = () => page.evaluate(() => { const i = [...document.querySelectorAll('input')].find(x => x.offsetParent !== null && /\d{1,2}\/\d{1,2}\/\d{2}/.test(x.value || '')); return i ? i.id : null })
   let cible = await trouveDate()
   for (let i = 0; i < 20 && !cible; i++) { await sleep(1500); cible = await trouveDate() } // écran lent : attente jusqu'à 30 s
-  if (cible) { const f = page.locator(`[id="${cible}"]`); await f.click(); await f.fill(dateLiv); await f.press('Enter'); await sleep(5000); console.log('Date saisie :', dateLiv) } else { console.log('Champ date introuvable : arrêt (rien enregistré)'); await shot('chg-date'); await browser.close(); process.exit(1) }
+  if (cible) {
+    const f = page.locator(`[id="${cible}"]`)
+    // une fenêtre modale REFLEX (message, avertissement) peut masquer l'écran : on la ferme, sinon on force le clic
+    for (let t = 0; t < 3; t++) {
+      const ok = await f.click({ timeout: 8000 }).then(() => true).catch(() => false)
+      if (ok) break
+      console.log(`Clic sur la date bloqué (fenêtre modale), tentative ${t + 1}/3 : Échap puis clic forcé`)
+      await page.keyboard.press('Escape').catch(() => {}); await sleep(500)
+      await sleep(1500)
+      await f.click({ force: true, timeout: 8000 }).catch(() => {})
+    }
+    await f.fill(dateLiv); await f.press('Enter'); await sleep(5000); console.log('Date saisie :', dateLiv) } else { console.log('Champ date introuvable : arrêt (rien enregistré)'); await shot('chg-date'); await browser.close(); process.exit(1) }
 }
 // Lecture de la grille : texte de chaque cellule + « signature » de l'icône située dans les cellules vides (élément au centre de la cellule)
 const lireGrille = () => page.evaluate(() => {
