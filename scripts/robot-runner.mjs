@@ -8,8 +8,8 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) { console.log('Secrets Supabase
 const sb = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
 
 // Tâches autorisées : script(s) à lancer, dans l'ordre. DATE_LIV : format jj/mm/aa pour REFLEX (chargements), aaaa-mm-jj pour les contrôles.
-const SCRIPTS = { chargements: 'reflex-chargements.mjs', urbantz_prep: 'urbantz-prep-controle.mjs', reflex_prep: 'reflex-prep-controle.mjs', kizeo_explore: 'kizeo-explore.mjs', groupage_explore: 'reflex-groupage-explore.mjs', kizeo_web_explore: 'kizeo-web-explore.mjs', kizeo_att_essai: 'kizeo-att.mjs', kizeo_att: 'kizeo-att.mjs' }
-const JOBS = { chargements: ['chargements'], urbantz_prep: ['urbantz_prep'], reflex_prep: ['reflex_prep'], prep_full: ['chargements', 'urbantz_prep', 'reflex_prep'], prep_light: ['chargements', 'urbantz_prep', 'reflex_prep'], kizeo_explore: ['kizeo_explore'], groupage_explore: ['groupage_explore'], kizeo_web_explore: ['kizeo_web_explore'], kizeo_att_essai: ['kizeo_att_essai'], kizeo_att: ['kizeo_att'] }
+const SCRIPTS = { chargements: 'reflex-chargements.mjs', urbantz_prep: 'urbantz-prep-controle.mjs', reflex_prep: 'reflex-prep-controle.mjs', kizeo_explore: 'kizeo-explore.mjs', groupage_explore: 'reflex-groupage-explore.mjs', kizeo_web_explore: 'kizeo-web-explore.mjs', kizeo_att_essai: 'kizeo-att.mjs', kizeo_att: 'kizeo-att.mjs', groupages_lecture: 'reflex-groupages.mjs' }
+const JOBS = { chargements: ['chargements'], urbantz_prep: ['urbantz_prep'], reflex_prep: ['reflex_prep'], prep_full: ['chargements', 'urbantz_prep', 'reflex_prep'], prep_light: ['chargements', 'urbantz_prep', 'reflex_prep'], kizeo_explore: ['kizeo_explore'], groupage_explore: ['groupage_explore'], kizeo_web_explore: ['kizeo_web_explore'], kizeo_att_essai: ['kizeo_att_essai'], kizeo_att: ['groupages_lecture', 'kizeo_att'] }
 const frDate = j => { const [y, m, d] = j.split('-'); return `${d}/${m}/${y.slice(2)}` }
 
 const { data: pend, error } = await sb.from('robot_jobs').select('*').eq('status', 'pending').order('created_at').limit(20)
