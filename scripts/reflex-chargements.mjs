@@ -79,6 +79,19 @@ for (const terme of ['Gestion des chargements', 'HFCG01', 'chargements']) {
 }
 await shot('chg-1')
 console.log(ouvert ? 'Écran HFCG01 ouvert' : 'Écran HFCG01 NON ouvert')
+if (!ouvert) {
+  // Diagnostic : qu'affiche réellement REFLEX (compte différent => écran de sélection, fenêtre d'avertissement, etc.)
+  const d = await page.evaluate(() => {
+    const vis = e => e.offsetParent !== null
+    return {
+      titres: [...document.querySelectorAll('.dijitDialogTitle, .a-window-title, [class*=Title], [class*=title]')].filter(vis).map(e => e.textContent.trim().slice(0, 60)).filter(Boolean).slice(0, 12),
+      champs: [...document.querySelectorAll('input')].filter(vis).map(i => `${i.id || i.name || '?'}[${i.type}]=${(i.value || '').slice(0, 25)}`).slice(0, 15),
+      boutons: [...document.querySelectorAll('button, .dijitButtonText, [role=button]')].filter(vis).map(b => (b.textContent || '').trim().slice(0, 25)).filter(Boolean).slice(0, 20),
+      dialogues: [...document.querySelectorAll('.dijitDialog')].filter(vis).map(e => e.innerText.replace(/\s+/g, ' ').slice(0, 200)).slice(0, 4),
+    }
+  }).catch(e => ({ erreur: String(e) }))
+  console.log('DIAG écran :', JSON.stringify(d))
+}
 const diag = await page.evaluate(() => {
   const vis = e => e.offsetParent !== null
   const n = sel => [...document.querySelectorAll(sel)].filter(vis).length
