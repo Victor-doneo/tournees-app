@@ -15,7 +15,7 @@ const sb = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
 const FORM_ID = 1036271, SR = 'TA830 CCV PARIS SUD'
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit', weekday: 'short' }).formatToParts(new Date()).map(x => [x.type, x.value]))
-const dayISO = `${p.year}-${p.month}-${p.day}`
+const dayISO = (!KIZEO_ATT_WRITE && process.env.DATE_TEST) || `${p.year}-${p.month}-${p.day}` // DATE_TEST : essai à blanc sur une autre date (ignoré en envoi réel)
 if (!FORCE && ['Sat', 'Sun'].includes(p.weekday)) { console.log('Week-end : rien à faire'); process.exit(0) }
 let q = sb.from('groupages').select('groupage, numero_reception, reception_reflex').eq('date_chargement', dayISO).is('numero_reception', null).is('reception_reflex', null).order('groupage')
 if (ONLY_GROUPAGE) q = q.eq('groupage', ONLY_GROUPAGE)

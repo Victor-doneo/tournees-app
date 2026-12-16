@@ -45,7 +45,7 @@ try {
     const f = SCRIPTS[step]
     await download(f)
     await push(`\n=== ${step} (${job.jour}) ===\n`, true)
-    const envStep = { DATE_LIV: step === 'chargements' ? frDate(job.jour) : job.jour, ...(step === 'kizeo_explore' ? { FORM_NAME: '02 - Colis sans', COMPACT: '1' } : {}), ...(step === 'kizeo_att_essai' ? { FORCE: '1' } : {}), ...(step === 'kizeo_web_explore' ? { FORM_ID: '1036271' } : {}), ...(step === 'groupage_explore' ? { GROUPAGE: '230803', JOURS: '7' } : {}) }
+    const envStep = { DATE_LIV: step === 'chargements' ? frDate(job.jour) : job.jour, ...(step === 'kizeo_explore' ? { FORM_NAME: '02 - Colis sans', COMPACT: '1' } : {}), ...(step === 'kizeo_att_essai' ? { FORCE: '1', DATE_TEST: job.jour } : {}), ...(step === 'kizeo_web_explore' ? { FORM_ID: '1036271' } : {}), ...(step === 'groupage_explore' ? { GROUPAGE: '230803', JOURS: '7' } : {}) }
     let code = await run(f, envStep)
     if (code !== 0) { await push(`\n[${step} : échec (code ${code}), nouvelle tentative dans 90 s]\n`, true); await new Promise(r => setTimeout(r, 90000)); await push(`\n=== ${step} (${job.jour}) — 2e tentative ===\n`, true); code = await run(f, envStep) }
     if (code !== 0) { ok = false; await push(`\n[${step} : échec, code ${code}]\n`); break }
