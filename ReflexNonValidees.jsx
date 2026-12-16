@@ -11,6 +11,7 @@ export default function ReflexNonValidees({ onJour }) {
   const [rows, setRows] = useState([])
   const [jour, setJour] = useState('')
   const [jours, setJours] = useState([])
+  const [calcules, setCalcules] = useState([]) // jours qui ont déjà un relevé
   const [stock, setStock] = useState({})
   const [releve, setReleve] = useState('')
   const [prev, setPrev] = useState({}) // référence -> dernière tournée précédente où le colis a été scanné
@@ -29,6 +30,7 @@ export default function ReflexNonValidees({ onJour }) {
     const dem = new Date(new Date(`${auj}T12:00:00Z`).getTime() + 864e5).toISOString().slice(0, 10)
     const dj = [...new Set([dem, auj, ...(lst || []).map(r => r.jour_livraison)])].sort().reverse().slice(0, 14) // aujourd'hui et demain toujours proposés
     setJours(dj)
+    setCalcules([...new Set((lst || []).map(r => r.jour_livraison))])
     // par défaut : le dernier jour déjà contrôlé (sinon le plus récent)
     const controle = (lst || []).find(r => r.reflex_controle_at)?.jour_livraison
     const dernier = (lst || [])[0]?.jour_livraison
@@ -138,7 +140,7 @@ export default function ReflexNonValidees({ onJour }) {
         {rows.length > 0 && <div style={{ textAlign: 'center', lineHeight: 1.1 }}><div style={{ fontSize: 28, fontWeight: 800, color: '#dc2626' }}>{parTour.reduce((n, [, l]) => n + l.length, 0)}</div><div style={{ fontSize: 11, color: 'var(--gray-400)' }}>colis non validés · {parTour.length} tournée(s)</div></div>}
         <label style={{ fontSize: 12 }}><input type="checkbox" checked={masquerLivres} onChange={e => setMasquerLivres(e.target.checked)} /> Manquants uniquement</label>
         <button className="btn btn-ghost btn-sm" onClick={() => { const t = parTour.map(([tour, l]) => `${codeSf(tour)} : ` + l.map(r => `${r.reference} - ${resultat(r).txt}`).join(', ')).join(' / '); navigator.clipboard?.writeText(t) }}>Copier</button>
-        <CalendrierJours value={jour} dispo={jours} onChange={charger} />
+        <CalendrierJours value={jour} dispo={jours} calcules={calcules} onChange={charger} />
         <button className="btn btn-primary btn-sm" disabled={enCours} onClick={majMaintenant} title="Relit les chargements REFLEX pour ce jour (jour à venir : environ 8 minutes ; jour passé : contrôles Urbantz et REFLEX en plus, 20 à 30 minutes)"><Play size={14} /> {enCours ? 'Mise à jour…' : 'Mettre à jour'}</button>
         <button className="btn btn-ghost btn-sm" onClick={() => charger(jour)}><RefreshCw size={14} /> Actualiser</button>
       </div>

@@ -2,10 +2,11 @@ import { useState } from 'react'
 import { ChevronLeft, ChevronRight, Calendar } from 'lucide-react'
 
 // Petit calendrier : seuls les jours disponibles (avec relevé, ou aujourd'hui / demain) sont cliquables, les autres sont grisés
-export default function CalendrierJours({ value, dispo, onChange }) {
+export default function CalendrierJours({ value, dispo, calcules = [], onChange }) {
   const [ouvert, setOuvert] = useState(false)
   const [mois, setMois] = useState(() => (value || new Date().toISOString().slice(0, 10)).slice(0, 7))
   const ok = new Set(dispo)
+  const vert = new Set(calcules)
   const [an, mm] = mois.split('-').map(Number)
   const premier = new Date(Date.UTC(an, mm - 1, 1))
   const decal = (premier.getUTCDay() + 6) % 7 // lundi = 0
@@ -27,9 +28,10 @@ export default function CalendrierJours({ value, dispo, onChange }) {
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 2, textAlign: 'center', fontSize: 12 }}>
             {['L', 'M', 'M', 'J', 'V', 'S', 'D'].map((j, i) => <div key={i} style={{ color: 'var(--gray-400)', fontSize: 11 }}>{j}</div>)}
+            <div style={{ gridColumn: '1 / -1', fontSize: 10, color: 'var(--gray-400)', textAlign: 'left', marginTop: 2 }}><span style={{ background: '#d1fae5', color: '#047857', borderRadius: 3, padding: '0 4px' }}>vert</span> déjà calculé · gris = indisponible</div>
             {cases.map((d, i) => !d ? <div key={i} /> : (
               <button key={d} type="button" disabled={!ok.has(d)} onClick={() => { onChange(d); setOuvert(false) }}
-                style={{ border: 'none', borderRadius: 6, padding: '6px 0', cursor: ok.has(d) ? 'pointer' : 'not-allowed', fontWeight: d === value ? 700 : 500, background: d === value ? 'var(--accent, #2563eb)' : 'transparent', color: d === value ? '#fff' : ok.has(d) ? 'var(--gray-800, #1f2937)' : 'var(--gray-300, #d1d5db)', textDecoration: ok.has(d) ? 'none' : 'line-through' }}>
+                style={{ border: 'none', borderRadius: 6, padding: '6px 0', cursor: ok.has(d) ? 'pointer' : 'not-allowed', fontWeight: d === value ? 700 : 500, background: d === value ? 'var(--accent, #2563eb)' : vert.has(d) ? '#d1fae5' : 'transparent', color: d === value ? '#fff' : vert.has(d) ? '#047857' : ok.has(d) ? 'var(--gray-800, #1f2937)' : 'var(--gray-300, #d1d5db)', textDecoration: ok.has(d) ? 'none' : 'line-through' }}>
                 {Number(d.slice(8))}
               </button>
             ))}
