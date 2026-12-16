@@ -73,7 +73,7 @@ export default function ReflexNonValidees({ onJour }) {
   }
   useEffect(() => { charger(); supabase.from('tours_references').select('name, name_supplier, urbantz_alias').then(({ data }) => setRefs(data || [])) }, [])
   async function lireJob() {
-    const { data } = await supabase.from('robot_jobs').select('id, job, jour, status, created_at, started_at, finished_at, log').order('id', { ascending: false }).limit(1)
+    const { data } = await supabase.from('robot_jobs').select('id, job, jour, status, created_at, started_at, finished_at, log').in('job', ['chargements', 'urbantz_prep', 'reflex_prep', 'prep_full', 'prep_light']).order('id', { ascending: false }).limit(1)
     setJob(data?.[0] || null)
     return data?.[0] || null
   }
