@@ -44,7 +44,7 @@ try {
     const f = SCRIPTS[step]
     await download(f)
     await push(`\n=== ${step} (${job.jour}) ===\n`, true)
-    const code = await run(f, { DATE_LIV: step === 'chargements' ? frDate(job.jour) : job.jour, ...(step === 'kizeo_explore' ? { FORM_NAME: '02 - Colis sans' } : {}), ...(step === 'groupage_explore' ? { GROUPAGE: '230803', JOURS: '7' } : {}) })
+    const code = await run(f, { DATE_LIV: step === 'chargements' ? frDate(job.jour) : job.jour, ...(step === 'kizeo_explore' ? { FORM_NAME: '02 - Colis sans', COMPACT: '1' } : {}), ...(step === 'groupage_explore' ? { GROUPAGE: '230803', JOURS: '7' } : {}) })
     if (code !== 0) { ok = false; await push(`\n[${step} : échec, code ${code}]\n`); break }
     // Le robot chargements s'arrête sans rien enregistrer en cas de problème (code 1) ; sinon on enchaîne
   }

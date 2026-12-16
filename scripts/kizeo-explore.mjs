@@ -11,7 +11,7 @@ console.log('Connecté à Kizeo (API)')
 const h = { Authorization: token }
 const forms = (await (await fetch(`${base}/forms`, { headers: h })).json())?.forms || []
 console.log(`${forms.length} formulaire(s) :`)
-for (const f of forms) console.log(`  ${f.id}  ${f.name}`)
+for (const f of forms) if (!process.env.COMPACT || /^(0\d|1|2|3|4)\s*-/.test(f.name)) console.log(`  ${f.id}  ${f.name}`)
 const want = (FORM_NAME || '04 - Envoi CMR').toLowerCase()
 const f = forms.find(x => String(x.name).toLowerCase().includes(want)) || forms.find(x => /envoi\s*cmr/i.test(x.name))
 if (!f) { console.log(`Formulaire « ${FORM_NAME || '04 - Envoi CMR'} » introuvable`); process.exit(0) }
@@ -23,7 +23,7 @@ const fl = def.fields || {}
 console.log('(clés du formulaire :', Object.keys(def).join(', '), ')')
 const walk = (fields, d = 0) => { for (const [k, v] of Object.entries(fields || {})) {
   console.log(`${'  '.repeat(d)}- ${k} | ${v.type || ''} | « ${v.caption || ''} »${v.required ? ' | obligatoire' : ''}${items(v)}`)
-  if (['reference', 'select', 'choice'].includes(v.type)) console.log(`${'  '.repeat(d)}    brut : ${JSON.stringify(v).slice(0, 400)}`)
+  if (['reference', 'select', 'choice'].includes(v.type)) if (!process.env.COMPACT) console.log(`${'  '.repeat(d)}    brut : ${JSON.stringify(v).slice(0, 400)}`)
   if (v.fields) walk(v.fields, d + 1) } }
 walk(Array.isArray(fl) ? Object.fromEntries(fl) : fl)
 // 3 dernières réponses (pour voir des valeurs réelles) — champs seulement, sans photos
@@ -34,7 +34,7 @@ console.log('statut', dr.status, '| clés :', Object.keys(dj || {}).join(', '))
 for (const r of (dj?.data || []).slice(0, 3)) { console.log(JSON.stringify(r, (k, v) => (typeof v === 'string' && v.length > 60 ? v.slice(0, 60) + '…' : v)).slice(0, 1500)) }
 
 // Liste externe utilisée par le champ « SR » (les champs Mail plateforme / MZ / RDS en dépendent)
-const srList = def.fields?.sr?.list_id
+const srList = process.env.COMPACT ? null : def.fields?.sr?.list_id
 if (srList) {
   const lr2 = await fetch(`${base}/lists/${srList}`, { headers: h })
   const lj2 = await lr2.json().catch(() => ({}))
