@@ -106,6 +106,13 @@ export default function ReflexNonValidees({ onJour }) {
 
   // Manquant = aucun mouvement de Victor (NR) ou reçu mais jamais expédié vers le destinataire (« Expé. destin. »)
   const resultat = r => {
+    // Relevé fait avant le jour de livraison (lecture du soir) : une préparation non validée = colis manquant, sans autre contrôle
+    if (r.releve_at && r.releve_at.slice(0, 10) < r.jour_livraison) {
+      const st0 = stock[r.reference]
+      const emp0 = st0 && st0.length ? st0.map(s => s.emp).filter(Boolean).join(', ') : ''
+      if (!emp0 && r.reflex_statut === 'receptionne') return { txt: `Retour reçu le ${r.reflex_date || '?'} (non réexpédié) : pas en stock`, nr: false }
+      return emp0 ? { txt: `En stock : ${emp0}`, nr: false } : { txt: 'Non reçu (pas en stock)', nr: true }
+    }
     if (r.urbantz_statut === 'DELIVERED') {
       // Livré mais contrôlé dans REFLEX : arrivé tardivement (jamais expédié avant la tournée) = manquant
       if (r.reflex_controle_at && r.reflex_statut === 'nr') return { txt: 'Livré tardivement (NR avant la tournée)', nr: true }
@@ -113,12 +120,6 @@ export default function ReflexNonValidees({ onJour }) {
       return { txt: 'Livré (Urbantz)', ok: true }
     }
     if (r.urbantz_statut === 'NOT_DELIVERED') return { txt: 'Livraison impossible (retour)', ok: true }
-    // Relevé fait avant le jour de livraison (lecture du soir) : une préparation non validée = colis manquant, sans autre contrôle
-    if (!r.reflex_controle_at && r.releve_at && r.releve_at.slice(0, 10) < r.jour_livraison) {
-      const st0 = stock[r.reference]
-      const emp0 = st0 && st0.length ? st0.map(s => s.emp).filter(Boolean).join(', ') : ''
-      return emp0 ? { txt: `En stock : ${emp0}`, nr: false } : { txt: 'Non reçu (pas en stock)', nr: true }
-    }
     if (!r.reflex_controle_at) return { txt: '—' }
     if (r.reflex_statut === 'nr') return { txt: 'NR', nr: true }
     if (r.reflex_statut === 'receptionne') return { txt: 'Expédié (retour de tournée)', ok: true }
