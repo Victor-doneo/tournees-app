@@ -224,7 +224,7 @@ export default function Groupages() {
           : !visibles.length ? <div className="card" style={{ padding: 24, textAlign: 'center', color: 'var(--gray-400)' }}>{rows.length ? `Tous les groupages de la période sont déclarés (${masquees}). Cochez « Afficher les groupages déclarés » pour les voir.` : 'Aucun groupage sur la période'}</div>
           : (
             <div className="table-wrapper"><table>
-              <thead><tr><th>Livraison</th><th>Chargement</th><th>Groupage</th><th>N° réception (REFLEX)</th><th>Transporteur</th><th>Colis attendus</th><th>Poids</th><th>Manquants</th><th>Présentation camion</th><th>Fin déchargement</th><th>CMR</th><th>Déclaration</th><th>ETA Kizeo</th><th>Défaillance</th>{canDelete && <th></th>}</tr></thead>
+              <thead><tr><th>Livraison</th><th>Chargement</th><th>Groupage</th><th>N° de réception</th><th>Transporteur</th><th>Colis attendus</th><th>Poids</th><th>Manquants</th><th>Présentation camion</th><th>Fin déchargement</th><th>CMR</th><th>Déclaration</th><th>ETA Kizeo</th><th>Défaillance</th>{canDelete && <th></th>}</tr></thead>
               <tbody>
                 {visibles.map((r, i) => (
                   <Fragment key={r.id}>
