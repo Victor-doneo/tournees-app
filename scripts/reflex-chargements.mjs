@@ -57,7 +57,10 @@ async function login() {
 
 
 await login()
-const box = await page.evaluate(() => { const c = [...document.querySelectorAll('input[type=text], input:not([type])')].filter(i => { const r = i.getBoundingClientRect(); return i.offsetParent !== null && r.y < 70 && r.x > window.innerWidth * 0.5 && r.width > 40 }).sort((a, b) => b.getBoundingClientRect().x - a.getBoundingClientRect().x)[0]; return c ? c.id || null : null })
+const chercheBox = () => page.evaluate(() => { const c = [...document.querySelectorAll('input[type=text], input:not([type])')].filter(i => { const r = i.getBoundingClientRect(); return i.offsetParent !== null && r.y < 70 && r.x > window.innerWidth * 0.5 && r.width > 40 }).sort((a, b) => b.getBoundingClientRect().x - a.getBoundingClientRect().x)[0]; return c ? c.id || null : null })
+let box = await chercheBox()
+for (let t = 0; t < 15 && !box; t++) { await sleep(2000); box = await chercheBox() } // page lente après la connexion : attente jusqu'à 30 s
+if (!box) { console.log('Zone de recherche absente : rechargement de la page'); await page.reload().catch(() => {}); await sleep(8000); for (let t = 0; t < 10 && !box; t++) { box = await chercheBox(); if (!box) await sleep(2000) } }
 if (!box) { console.log('Zone de recherche de menu introuvable'); await browser.close(); process.exit(1) }
 const inp = page.locator(`[id="${box}"]`)
 // Ouvre l'écran : on essaie chaque entrée de menu proposée jusqu'à voir « HFCG01 » dans la fenêtre
