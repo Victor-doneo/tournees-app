@@ -8,8 +8,8 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) { console.log('Secrets Supabase
 const sb = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
 
 // Tâches autorisées : script(s) à lancer, dans l'ordre. DATE_LIV : format jj/mm/aa pour REFLEX (chargements), aaaa-mm-jj pour les contrôles.
-const SCRIPTS = { chargements: 'reflex-chargements.mjs', urbantz_prep: 'urbantz-prep-controle.mjs', reflex_prep: 'reflex-prep-controle.mjs', kizeo_explore: 'kizeo-explore.mjs', groupage_explore: 'reflex-groupage-explore.mjs', kizeo_web_explore: 'kizeo-web-explore.mjs' }
-const JOBS = { chargements: ['chargements'], urbantz_prep: ['urbantz_prep'], reflex_prep: ['reflex_prep'], prep_full: ['chargements', 'urbantz_prep', 'reflex_prep'], prep_light: ['chargements', 'urbantz_prep', 'reflex_prep'], kizeo_explore: ['kizeo_explore'], groupage_explore: ['groupage_explore'], kizeo_web_explore: ['kizeo_web_explore'] }
+const SCRIPTS = { chargements: 'reflex-chargements.mjs', urbantz_prep: 'urbantz-prep-controle.mjs', reflex_prep: 'reflex-prep-controle.mjs', kizeo_explore: 'kizeo-explore.mjs', groupage_explore: 'reflex-groupage-explore.mjs', kizeo_web_explore: 'kizeo-web-explore.mjs', kizeo_att_essai: 'kizeo-att.mjs' }
+const JOBS = { chargements: ['chargements'], urbantz_prep: ['urbantz_prep'], reflex_prep: ['reflex_prep'], prep_full: ['chargements', 'urbantz_prep', 'reflex_prep'], prep_light: ['chargements', 'urbantz_prep', 'reflex_prep'], kizeo_explore: ['kizeo_explore'], groupage_explore: ['groupage_explore'], kizeo_web_explore: ['kizeo_web_explore'], kizeo_att_essai: ['kizeo_att_essai'] }
 const frDate = j => { const [y, m, d] = j.split('-'); return `${d}/${m}/${y.slice(2)}` }
 
 const { data: pend, error } = await sb.from('robot_jobs').select('*').eq('status', 'pending').order('created_at').limit(20)
@@ -45,7 +45,7 @@ try {
     const f = SCRIPTS[step]
     await download(f)
     await push(`\n=== ${step} (${job.jour}) ===\n`, true)
-    const envStep = { DATE_LIV: step === 'chargements' ? frDate(job.jour) : job.jour, ...(step === 'kizeo_explore' ? { FORM_NAME: '02 - Colis sans', COMPACT: '1' } : {}), ...(step === 'kizeo_web_explore' ? { FORM_ID: '1036271' } : {}), ...(step === 'groupage_explore' ? { GROUPAGE: '230803', JOURS: '7' } : {}) }
+    const envStep = { DATE_LIV: step === 'chargements' ? frDate(job.jour) : job.jour, ...(step === 'kizeo_explore' ? { FORM_NAME: '02 - Colis sans', COMPACT: '1' } : {}), ...(step === 'kizeo_att_essai' ? { FORCE: '1', MODE: 'explore' } : {}), ...(step === 'kizeo_web_explore' ? { FORM_ID: '1036271' } : {}), ...(step === 'groupage_explore' ? { GROUPAGE: '230803', JOURS: '7' } : {}) }
     let code = await run(f, envStep)
     if (code !== 0) { await push(`\n[${step} : échec (code ${code}), nouvelle tentative dans 90 s]\n`, true); await new Promise(r => setTimeout(r, 90000)); await push(`\n=== ${step} (${job.jour}) — 2e tentative ===\n`, true); code = await run(f, envStep) }
     if (code !== 0) { ok = false; await push(`\n[${step} : échec, code ${code}]\n`); break }
