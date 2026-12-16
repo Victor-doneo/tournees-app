@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { supabase } from './supabase'
 import { manquantsControle } from './ctrlManquants'
+import CalendrierJours from './CalendrierJours'
 import { RefreshCw, Boxes, Play } from 'lucide-react'
 
 const fr = d => d ? new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }) : ''
@@ -137,7 +138,7 @@ export default function ReflexNonValidees({ onJour }) {
         {rows.length > 0 && <div style={{ textAlign: 'center', lineHeight: 1.1 }}><div style={{ fontSize: 28, fontWeight: 800, color: '#dc2626' }}>{parTour.reduce((n, [, l]) => n + l.length, 0)}</div><div style={{ fontSize: 11, color: 'var(--gray-400)' }}>colis non validés · {parTour.length} tournée(s)</div></div>}
         <label style={{ fontSize: 12 }}><input type="checkbox" checked={masquerLivres} onChange={e => setMasquerLivres(e.target.checked)} /> Manquants uniquement</label>
         <button className="btn btn-ghost btn-sm" onClick={() => { const t = parTour.map(([tour, l]) => `${codeSf(tour)} : ` + l.map(r => `${r.reference} - ${resultat(r).txt}`).join(', ')).join(' / '); navigator.clipboard?.writeText(t) }}>Copier</button>
-        <input type="date" value={jour} onChange={e => e.target.value && charger(e.target.value)} aria-label="Jour de livraison" style={{ border: '1px solid var(--gray-200, #e5e7eb)', borderRadius: 8, padding: '6px 10px', fontSize: 13, fontWeight: 600, background: 'var(--white, #fff)', color: 'var(--gray-800, #1f2937)', cursor: 'pointer' }} />
+        <CalendrierJours value={jour} dispo={jours} onChange={charger} />
         <button className="btn btn-primary btn-sm" disabled={enCours} onClick={majMaintenant} title="Relit les chargements REFLEX pour ce jour (jour à venir : environ 8 minutes ; jour passé : contrôles Urbantz et REFLEX en plus, 20 à 30 minutes)"><Play size={14} /> {enCours ? 'Mise à jour…' : 'Mettre à jour'}</button>
         <button className="btn btn-ghost btn-sm" onClick={() => charger(jour)}><RefreshCw size={14} /> Actualiser</button>
       </div>
