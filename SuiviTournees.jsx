@@ -8,6 +8,9 @@ import { printLabels, todayStr } from './retourLabels'
 
 const hhmm = iso => iso ? new Date(iso).toLocaleTimeString('fr-FR', { timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit' }) : ''
 
+// Colis revenu = accusé de réception dans Superflash OU réception constatée dans REFLEX (même règle que « Colis non rapatriés »)
+const revenu = l => !!l.received_at || l.reflex_recv_status === 'receptionne'
+
 export default function SuiviTournees({ readOnly = false }) {
   const { user } = useAuth()
   const canUnreceive = !readOnly && (user?.email || '').toLowerCase() === 'maxime@doneo.co' // seul Maxime peut désaccuser une réception
@@ -65,7 +68,7 @@ export default function SuiviTournees({ readOnly = false }) {
     const loadMin = t => toMin(t.heure_premiere_livraison)
     const should = isSaturday ? [] : tours.filter(t => hasLabels(t) && loadMin(t) != null && loadMin(t) <= LOAD_LIMIT)
     const done = t => !!t.heure_retour
-    const detail = should.map(t => { const l = labelsByTour[refOf(t)] || []; const lm = loadMin(t); return { t, nom: refOf(t), charge: lm == null ? '—' : `${String(Math.floor(lm / 60)).padStart(2, '0')}:${String(lm % 60).padStart(2, '0')}`, src: '1re livraison', recus: l.filter(x => x.received_at).length, total: l.length, retour: t.heure_retour, back: done(t) } })
+    const detail = should.map(t => { const l = labelsByTour[refOf(t)] || []; const lm = loadMin(t); return { t, nom: refOf(t), charge: lm == null ? '—' : `${String(Math.floor(lm / 60)).padStart(2, '0')}:${String(lm % 60).padStart(2, '0')}`, src: '1re livraison', recus: l.filter(revenu).length, total: l.length, retour: t.heure_retour, back: done(t) } })
     const extra = tours.filter(t => done(t) && !should.includes(t))
     return { should, extra, back: should.filter(done), missing: should.filter(t => !done(t)), detail }
   }, [tours, labelsByTour, isSaturday])
@@ -79,8 +82,8 @@ export default function SuiviTournees({ readOnly = false }) {
   async function loadAnomalies() {
     const from = ANOMALY_FROM // seules les tournées à partir du 16/11/2026 sont contrôlées (évite de remonter l'historique)
     const to = [todayStr(), day].sort()[1]
-    const { data: ls } = await supabase.from('return_labels').select('task_date, tour_code, barcode, customer_name, received_at').gte('task_date', from).lte('task_date', to).or('reflex_recv_status.is.null,reflex_recv_status.neq.livre').limit(5000)
-    const withMissing = new Set((ls || []).filter(l => !l.received_at).map(l => `${l.task_date}|${l.tour_code}`))
+    const { data: ls } = await supabase.from('return_labels').select('task_date, tour_code, barcode, customer_name, received_at, reflex_recv_status').gte('task_date', from).lte('task_date', to).or('reflex_recv_status.is.null,reflex_recv_status.neq.livre').limit(5000)
+    const withMissing = new Set((ls || []).filter(l => !revenu(l)).map(l => `${l.task_date}|${l.tour_code}`))
     if (!withMissing.size) return setAnomalies([])
     const { data: ts } = await supabase.from('tours').select('id, name, heure_retour, tours_references(name), delivery_dates!inner(delivery_date)')
       .gte('delivery_dates.delivery_date', from).lte('delivery_dates.delivery_date', to).not('heure_retour', 'is', null).limit(5000)
@@ -89,7 +92,7 @@ export default function SuiviTournees({ readOnly = false }) {
       const dt = t.delivery_dates?.delivery_date, code = t.tours_references?.name || t.name
       if (!withMissing.has(`${dt}|${code}`)) continue
       const mine = (ls || []).filter(l => l.task_date === dt && l.tour_code === code)
-      out.push({ t, dt, ls: mine, missing: mine.filter(l => !l.received_at) })
+      out.push({ t, dt, ls: mine, missing: mine.filter(l => !revenu(l)) })
     }
     out.sort((a, b) => b.dt.localeCompare(a.dt) || refOf(a.t).localeCompare(refOf(b.t)))
     setAnomalies(out)
@@ -189,7 +192,7 @@ export default function SuiviTournees({ readOnly = false }) {
               <td>{r.reflex_reception ? <b>{r.reflex_reception}</b> : (/contre reprise/i.test(r.reason || '') ? (/Aucune ligne LCR|Absence de ligne/i.test(r.reflex_note || '')
                 ? <span style={{ color: 'var(--red)', fontSize: 12, fontWeight: 600 }} title="REFLEX ne contient aucune ligne de réception LCR pour ce BP">Absence de ligne de réception</span>
                 : <span style={{ color: 'var(--gray-400)', fontSize: 12 }} title={r.reflex_note || ''}>{r.reflex_note || 'à venir'}</span>) : '—')}</td>
-              <td>{r.received_at ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><span className="badge badge-green">{hhmm(r.received_at)}</span>{canUnreceive && <button className="btn btn-ghost btn-sm" title="Annuler l'accusé de réception" style={{ padding: '0 6px', color: 'var(--red)' }} onClick={() => unreceive([r])}>✕</button>}</span> : readOnly ? <span style={{ color: 'var(--gray-400)' }}>En attente</span> : <button className="btn btn-secondary btn-sm" onClick={() => receive([r])}>Accuser réception</button>}</td>
+              <td>{!r.received_at && r.reflex_recv_status === 'receptionne' ? <span className="badge badge-green" title={`Réceptionné dans REFLEX${r.reflex_recv_line ? ' (' + r.reflex_recv_line + ')' : ''}`}>Revenu (REFLEX)</span> : r.received_at ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><span className="badge badge-green">{hhmm(r.received_at)}</span>{canUnreceive && <button className="btn btn-ghost btn-sm" title="Annuler l'accusé de réception" style={{ padding: '0 6px', color: 'var(--red)' }} onClick={() => unreceive([r])}>✕</button>}</span> : readOnly ? <span style={{ color: 'var(--gray-400)' }}>En attente</span> : <button className="btn btn-secondary btn-sm" onClick={() => receive([r])}>Accuser réception</button>}</td>
               <td>{r.printed_at ? hhmm(r.printed_at) : '—'}</td>
             </tr>))}</tbody>
         </table>
@@ -205,7 +208,7 @@ export default function SuiviTournees({ readOnly = false }) {
   const pending = tours.filter(t => !t.heure_retour)
   const visible = showReturned ? tours : pending
   const dayLabel = new Date(day + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })
-  const receivedCount = labels.filter(l => l.received_at).length
+  const receivedCount = labels.filter(revenu).length
 
   return (
     <>
@@ -302,7 +305,7 @@ export default function SuiviTournees({ readOnly = false }) {
               const refName = refOf(t)
               const isUpdating = updating === t.id
               const ls = labelsByTour[refName] || []
-              const rec = ls.filter(l => l.received_at).length
+              const rec = ls.filter(revenu).length
               const isOpen = open.has(t.id)
               return (
                 <div key={t.id} className="card" style={{ overflow: 'hidden', borderLeft: t.heure_retour ? '4px solid var(--green)' : t.retard ? '4px solid var(--red)' : '4px solid transparent' }}>
