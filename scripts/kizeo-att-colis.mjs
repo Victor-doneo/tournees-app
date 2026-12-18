@@ -17,7 +17,7 @@ console.log(`${codes.length} colis à déclarer (envoi réel : ${ENVOI ? 'OUI' :
 if (!codes.length) process.exit(0)
 const mask = t => String(t).replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '<mail>')
 const browser = await chromium.launch(); fs.mkdirSync('kizeo-shots', { recursive: true })
-const ctx = await browser.newContext({ viewport: { width: 1200, height: 2200 }, locale: 'fr-FR', timezoneId: 'Europe/Paris' })
+const ctx = await browser.newContext({ viewport: { width: 1900, height: 2400 }, locale: 'fr-FR', timezoneId: 'Europe/Paris' })
 let code = 0
 try {
   const page = await ctx.newPage(); const T = { timeout: 8000 }
@@ -51,6 +51,8 @@ try {
       return [...root.querySelectorAll('button,a,[role=button],[onclick],[class*="btn"],[class*="add"],[title],[aria-label]')].filter(vis).slice(0, 40).map(e => `${e.tagName.toLowerCase()}#${e.id}.${(e.className || '').toString().slice(0, 70)} | title=${e.getAttribute('title') || ''} aria=${e.getAttribute('aria-label') || ''} | ${(e.innerText || '').trim().replace(/\s+/g, ' ').slice(0, 40)}`)
     })
     console.log('CONTRÔLES autour du tableau :\n' + mask(ctl.join('\n')))
+    const tout = await page.evaluate(() => [...document.querySelectorAll('input,select,textarea,table,button,.btn,a.btn')].filter(e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden' }).slice(0, 70).map(e => { const r = e.getBoundingClientRect(); return `${e.tagName.toLowerCase()}#${e.id}[name=${e.name || ''}][type=${e.type || ''}].${(e.className || '').toString().slice(0, 50)} x=${Math.round(r.x)} y=${Math.round(r.y + scrollY)} w=${Math.round(r.width)} h=${Math.round(r.height)} | ${(e.innerText || e.value || e.placeholder || '').toString().trim().replace(/\s+/g, ' ').slice(0, 40)}` }))
+    console.log('TOUS LES CHAMPS/BOUTONS VISIBLES (avec position) :\n' + mask(tout.join('\n')))
     const larges = await page.evaluate(() => [...document.querySelectorAll('body *')].filter(e => e.offsetParent !== null && e.children.length < 3 && /saisi|scan|ajout|manuel|code|enregistr|valider|barre/i.test(((e.innerText || '') + ' ' + (e.title || '') + ' ' + (e.getAttribute('aria-label') || '') + ' ' + (e.className || '').toString()))).slice(0, 40).map(e => `${e.tagName.toLowerCase()}#${e.id}.${(e.className || '').toString().slice(0, 60)} | ${(e.innerText || '').trim().replace(/\s+/g, ' ').slice(0, 50)} | title=${e.title || ''}`))
     console.log('ÉLÉMENTS « saisie / scan / ajout » de la page :\n' + mask(larges.join('\n')))
     const saisie = page.locator('text=/saisi|manuel/i').first()
