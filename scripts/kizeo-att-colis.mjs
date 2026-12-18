@@ -51,6 +51,10 @@ try {
       return [...root.querySelectorAll('button,a,[role=button],[onclick],[class*="btn"],[class*="add"],[title],[aria-label]')].filter(vis).slice(0, 40).map(e => `${e.tagName.toLowerCase()}#${e.id}.${(e.className || '').toString().slice(0, 70)} | title=${e.getAttribute('title') || ''} aria=${e.getAttribute('aria-label') || ''} | ${(e.innerText || '').trim().replace(/\s+/g, ' ').slice(0, 40)}`)
     })
     console.log('CONTRÔLES autour du tableau :\n' + mask(ctl.join('\n')))
+    const larges = await page.evaluate(() => [...document.querySelectorAll('body *')].filter(e => e.offsetParent !== null && e.children.length < 3 && /saisi|scan|ajout|manuel|code|enregistr|valider|barre/i.test(((e.innerText || '') + ' ' + (e.title || '') + ' ' + (e.getAttribute('aria-label') || '') + ' ' + (e.className || '').toString()))).slice(0, 40).map(e => `${e.tagName.toLowerCase()}#${e.id}.${(e.className || '').toString().slice(0, 60)} | ${(e.innerText || '').trim().replace(/\s+/g, ' ').slice(0, 50)} | title=${e.title || ''}`))
+    console.log('ÉLÉMENTS « saisie / scan / ajout » de la page :\n' + mask(larges.join('\n')))
+    const saisie = page.locator('text=/saisi|manuel/i').first()
+    if (await saisie.count()) { console.log('Clic sur un élément « saisie/manuel »'); await saisie.click({ timeout: 5000 }).catch(e => console.log('clic saisie impossible', String(e.message).slice(0, 120))); await sleep(2500) }
     const cand = page.locator('#field-colis_sans_att ~ * button, #field-colis_recus_sans_att button, #field-colis_recus_sans_att a, .dt-container button, .dt-container a.btn').first()
     if (await cand.count()) { console.log('Clic sur le 1er contrôle candidat'); await cand.click({ timeout: 5000 }).catch(e => console.log('clic impossible', e.message)); await sleep(2500) }
     const ligne = await page.evaluate(() => {
