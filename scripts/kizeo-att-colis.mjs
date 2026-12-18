@@ -43,6 +43,24 @@ try {
   }
   await dump('Après le choix « Colis »')
   await page.screenshot({ path: 'kizeo-shots/att-colis.png', fullPage: true }).catch(() => {})
+  if (MODE === 'explore') {
+    // 2e passe : contrôles d'ajout de ligne autour du tableau, puis essai d'ajout d'UNE ligne (formulaire jamais envoyé)
+    const ctl = await page.evaluate(() => {
+      const root = document.querySelector('#field-colis_sans_att')?.parentElement || document.body
+      const vis = e => e.offsetParent !== null
+      return [...root.querySelectorAll('button,a,[role=button],[onclick],[class*="btn"],[class*="add"],[title],[aria-label]')].filter(vis).slice(0, 40).map(e => `${e.tagName.toLowerCase()}#${e.id}.${(e.className || '').toString().slice(0, 70)} | title=${e.getAttribute('title') || ''} aria=${e.getAttribute('aria-label') || ''} | ${(e.innerText || '').trim().replace(/\s+/g, ' ').slice(0, 40)}`)
+    })
+    console.log('CONTRÔLES autour du tableau :\n' + mask(ctl.join('\n')))
+    const cand = page.locator('#field-colis_sans_att ~ * button, #field-colis_recus_sans_att button, #field-colis_recus_sans_att a, .dt-container button, .dt-container a.btn').first()
+    if (await cand.count()) { console.log('Clic sur le 1er contrôle candidat'); await cand.click({ timeout: 5000 }).catch(e => console.log('clic impossible', e.message)); await sleep(2500) }
+    const ligne = await page.evaluate(() => {
+      const tb = document.querySelector('#field-colis_recus_sans_att tbody'); const t = tb ? tb.innerHTML.slice(0, 3500) : '(pas de tbody)'
+      const inputs = [...document.querySelectorAll('#field-colis_recus_sans_att input, #field-colis_recus_sans_att select, #field-colis_recus_sans_att textarea')].filter(e => e.offsetParent !== null).map(e => `${e.tagName.toLowerCase()}#${e.id}[name=${e.name}][type=${e.type}] ph=${e.placeholder || ''}`)
+      return { t, inputs }
+    })
+    console.log('APRÈS CLIC — champs :\n' + mask(ligne.inputs.join('\n')) + '\nHTML tbody :\n' + mask(ligne.t))
+    await page.screenshot({ path: 'kizeo-shots/att-colis-2.png', fullPage: true }).catch(() => {})
+  }
   if (MODE === 'explore') { console.log('Repérage terminé : rien rempli, rien envoyé.') }
   else console.log('Remplissage non encore implémenté : lancer d\'abord le repérage (MODE=explore).')
 } catch (e) { console.log('ERREUR', e.message); code = 1 } finally { await browser.close().catch(() => {}) }
