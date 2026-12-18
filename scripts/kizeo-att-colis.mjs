@@ -44,6 +44,14 @@ try {
   await dump('Après le choix « Colis »')
   await page.screenshot({ path: 'kizeo-shots/att-colis.png', fullPage: true }).catch(() => {})
   if (MODE === 'explore') {
+    // Capture (JPEG léger) de la partie haute de la page, stockée en base pour relecture par Claude
+    try {
+      const buf = await page.screenshot({ type: 'jpeg', quality: 45, clip: { x: 0, y: 0, width: 1900, height: 900 } })
+      await sb.from('robot_flags').upsert({ key: 'att_colis_capture', value: buf.toString('base64'), updated_at: new Date().toISOString() })
+      console.log(`Capture enregistrée (${buf.length} octets)`)
+    } catch (e) { console.log('Capture impossible :', String(e.message).slice(0, 100)) }
+  }
+  if (MODE === 'explore') {
     // 2e passe : contrôles d'ajout de ligne autour du tableau, puis essai d'ajout d'UNE ligne (formulaire jamais envoyé)
     const ctl = await page.evaluate(() => {
       const root = document.querySelector('#field-colis_sans_att')?.parentElement || document.body
