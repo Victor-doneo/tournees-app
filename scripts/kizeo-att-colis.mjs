@@ -15,6 +15,7 @@ const codes = [...new Set(String(await flag('att_colis_liste') || '').split(/[,\
 const ENVOI = (await flag('att_colis_envoi')) === '1' && MODE !== 'explore'
 console.log(`${codes.length} colis à déclarer (envoi réel : ${ENVOI ? 'OUI' : 'non'}${MODE === 'explore' ? ', mode repérage' : ''})`)
 if (!codes.length) process.exit(0)
+const val = (x, k) => (x[k] == null ? '' : String(x[k])).trim()
 const mask = t => String(t).replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '<mail>')
 const browser = await chromium.launch(); fs.mkdirSync('kizeo-shots', { recursive: true })
 const ctx = await browser.newContext({ viewport: { width: 1900, height: 2400 }, locale: 'fr-FR', timezoneId: 'Europe/Paris' })
@@ -89,6 +90,51 @@ try {
     console.log('Repérage terminé : formulaire jamais envoyé.')
   }
   if (MODE === 'explore') { /* fin du repérage */ }
-  else console.log('Remplissage non encore implémenté : lancer d\'abord le repérage (MODE=explore).')
+  else {
+    const POIDS = String(await flag('att_colis_poids') || '46')
+    if (await flag('att_colis_envoye')) { console.log('Déjà envoyé (n° ' + await flag('att_colis_envoye') + ') : arrêt pour éviter un doublon.'); throw new Error('DEJA_ENVOYE') }
+    const API = 'https://www.kizeoforms.com/rest/v3'
+    const apiRecords = async () => {
+      const lr = await fetch(`${API}/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ user: KIZEO_USER, password: KIZEO_PASSWORD, company: KIZEO_COMPANY }) })
+      const token = (await lr.json().catch(() => ({})))?.data?.token; if (!token) throw new Error('Connexion API Kizeo refusée')
+      const r = await fetch(`${API}/forms/${FORM_ID}/data/advanced`, { method: 'POST', headers: { Authorization: token, 'Content-Type': 'application/json' }, body: JSON.stringify({ onlyFinished: true, order: [{ col: 'creation', type: 'DESC' }], limit: 60 }) })
+      return (await r.json().catch(() => ({})))?.data || []
+    }
+    const avant = await apiRecords(); const idsAvant = new Set(avant.map(x => x._id))
+    const colisIn = page.locator('#field-colis_recus_sans_att-colis'), poidsIn = page.locator('#field-colis_recus_sans_att-poids')
+    const ouvrir = async () => {
+      if (await colisIn.isVisible().catch(() => false)) return
+      await page.locator('#field-colis_recus_sans_att td, #field-colis_recus_sans_att table').first().click({ timeout: 5000 }).catch(() => {})
+      await sleep(600)
+      if (!(await colisIn.isVisible().catch(() => false))) { await page.keyboard.press('Enter'); await sleep(1500) }
+      if (!(await colisIn.isVisible().catch(() => false))) throw new Error('Volet de saisie des colis introuvable')
+    }
+    let n = 0
+    for (const c of codes) {
+      await ouvrir()
+      await colisIn.fill(c, { timeout: 5000 }); await poidsIn.fill(POIDS, { timeout: 5000 })
+      const lu = [await colisIn.inputValue(), await poidsIn.inputValue()]
+      if (lu[0] !== c || lu[1] !== POIDS) throw new Error(`Saisie mal relue pour ${c} : ${JSON.stringify(lu)}`)
+      await page.locator('#button_subform_new').click({ timeout: 5000 }); await sleep(900)
+      n++; if (n % 10 === 0) console.log(`  ${n}/${codes.length} saisis`)
+    }
+    if (await colisIn.isVisible().catch(() => false)) { await page.locator('#button_subform').click({ timeout: 5000 }).catch(() => {}); await sleep(1500) }
+    const info = await page.locator('#DataTables_Table_0_info').first().innerText().catch(() => '')
+    const total = Number((info.match(/sur\s+(\d+)/) || info.match(/of\s+(\d+)/) || [])[1] || 0)
+    console.log(`Tableau relu : « ${info.trim()} » → ${total} ligne(s) pour ${codes.length} attendues`)
+    await page.screenshot({ path: 'kizeo-shots/att-colis-rempli.png', fullPage: true }).catch(() => {})
+    if (total !== codes.length) throw new Error(`Nombre de lignes incorrect (${total} au lieu de ${codes.length}) : aucun envoi`)
+    if (!ENVOI) { console.log('Formulaire rempli et relu : NON envoyé (envoi non activé).') }
+    else {
+      await sb.from('robot_flags').upsert({ key: 'att_colis_envoye', value: 'ENVOI EN COURS (vérifier Kizeo)', updated_at: new Date().toISOString() }) // verrou anti-doublon, y compris pour la relance automatique
+      await page.evaluate(() => { const b = document.querySelector('#button-sendtosending'); b.scrollIntoView({ block: 'center' }); b.click() }); await sleep(10000)
+      let trouve = null
+      for (let i = 0; i < 8 && !trouve; i++) { const apres = await apiRecords().catch(() => []); trouve = apres.find(x => !idsAvant.has(x._id) && val(x, 'groupage_ou_colis') === 'Colis'); if (!trouve) await sleep(8000) }
+      if (!trouve) throw new Error('ENVOI CLIQUÉ mais demande introuvable dans Kizeo : vérifier dans Kizeo AVANT de réessayer (risque de doublon)')
+      const num = String(trouve._record_number || trouve._id)
+      await sb.from('robot_flags').upsert({ key: 'att_colis_envoye', value: num, updated_at: new Date().toISOString() })
+      console.log(`Envoyée à Kizeo (n° ${num}) : ${codes.length} colis, poids ${POIDS}, sans réserve.`)
+    }
+  }
 } catch (e) { console.log('ERREUR', e.message); code = 1 } finally { await browser.close().catch(() => {}) }
 process.exit(code)
