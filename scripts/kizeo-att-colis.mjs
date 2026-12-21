@@ -75,7 +75,20 @@ try {
     console.log('APRÈS CLIC — champs :\n' + mask(ligne.inputs.join('\n')) + '\nHTML tbody :\n' + mask(ligne.t))
     await page.screenshot({ path: 'kizeo-shots/att-colis-2.png', fullPage: true }).catch(() => {})
   }
-  if (MODE === 'explore') { console.log('Repérage terminé : rien rempli, rien envoyé.') }
+  if (MODE === 'explore') {
+    // Test « douchette » : clic dans le tableau, saisie d'un code, Entrée, puis relevé de tout ce qui apparaît (fenêtre de saisie, champs, boutons)
+    const photo = async titre => {
+      const r = await page.evaluate(() => [...document.querySelectorAll('input,select,textarea,table,button,.btn,.modal,[role=dialog]')].filter(e => { const b = e.getBoundingClientRect(); return b.width > 0 && b.height > 0 && getComputedStyle(e).visibility !== 'hidden' }).slice(0, 80).map(e => { const b = e.getBoundingClientRect(); return `${e.tagName.toLowerCase()}#${e.id}[name=${e.name || ''}][type=${e.type || ''}].${(e.className || '').toString().slice(0, 40)} x=${Math.round(b.x)} y=${Math.round(b.y + scrollY)} w=${Math.round(b.width)} h=${Math.round(b.height)} | ${(e.innerText || e.value || e.placeholder || '').toString().trim().replace(/\s+/g, ' ').slice(0, 40)}` }))
+      console.log(`--- ${titre} ---\n` + mask(r.join('\n')))
+    }
+    const cible = page.locator('#field-colis_recus_sans_att td.dt-empty, #field-colis_recus_sans_att table').first()
+    try { await cible.click({ timeout: 5000 }) } catch (e) { console.log('clic tableau impossible', String(e.message).slice(0, 100)) }
+    await sleep(800)
+    await page.keyboard.type(codes[0], { delay: 40 }); await sleep(500); await page.keyboard.press('Enter'); await sleep(3000)
+    await photo('Après saisie du code ' + codes[0].slice(0, 6) + '… + Entrée')
+    console.log('Repérage terminé : formulaire jamais envoyé.')
+  }
+  if (MODE === 'explore') { /* fin du repérage */ }
   else console.log('Remplissage non encore implémenté : lancer d\'abord le repérage (MODE=explore).')
 } catch (e) { console.log('ERREUR', e.message); code = 1 } finally { await browser.close().catch(() => {}) }
 process.exit(code)
