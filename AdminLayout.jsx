@@ -4,7 +4,7 @@ import { useAuth } from './AuthContext'
 import { useDemandeNotifications } from './demandeNotifications'
 import { useUnrecognizedRounds } from './unrecognizedRounds'
 import {
-  LayoutDashboard, Truck, Upload, Users, Search, FileSearch, RotateCcw, LogOut, Menu, X, BookMarked, ClipboardList, Map, Activity, MailIcon, PackageX, ClipboardCheck, MessageSquarePlus, AlertTriangle, ListChecks, LayoutGrid, Bell, Boxes
+  LayoutDashboard, Truck, Upload, Users, Search, FileSearch, RotateCcw, LogOut, Menu, X, BookMarked, ClipboardList, Map, Activity, MailIcon, PackageX, ClipboardCheck, MessageSquarePlus, AlertTriangle, ListChecks, LayoutGrid, Bell, Boxes, ScanLine
 } from 'lucide-react'
 
 // Menu regroupé par section (le Dashboard est seul, en haut)
@@ -38,6 +38,7 @@ const navSections = [
   {
     label: 'Contrôle',
     items: [
+      { to: '/admin/controle-volumineux', label: 'Contrôle volumineux', icon: <ScanLine size={16} /> },
       { to: '/admin/stock', label: 'Stock', icon: <Boxes size={16} /> },
       { to: '/admin/checklist', label: 'Checklist', icon: <ListChecks size={16} /> },
       { to: '/admin/tours', label: 'Tournées', icon: <Truck size={16} /> },

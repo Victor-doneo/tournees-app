@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import { Outlet, NavLink, useNavigate } from 'react-router-dom'
 import { useAuth } from './AuthContext'
-import { LogOut, Menu, X, Truck, Search, ClipboardCheck } from 'lucide-react'
+import { LogOut, Menu, X, Truck, Search, ClipboardCheck, ScanLine } from 'lucide-react'
 
 const navOperator = [
   { to: '/operator', label: 'Tournées', icon: <Truck size={16} />, end: true },
+  { to: '/operator/controle-volumineux', label: 'Contrôle volumineux', icon: <ScanLine size={16} /> },
   { to: '/operator/inventaire', label: 'Inventaire', icon: <ClipboardCheck size={16} /> },
   { to: '/operator/search-parcel', label: 'Recherche colis', icon: <Search size={16} /> },
 ]

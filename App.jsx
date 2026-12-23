@@ -25,6 +25,7 @@ import AnomaliesPreparation from './AnomaliesPreparation'
 import EmailRecipients from './EmailRecipients'
 import OperatorHome from './OperatorHome'
 import ScanPage from './ScanPage'
+import ControleVolumineux from './ControleVolumineux'
 import Demandes from './Demandes'
 import Notifications from './Notifications'
 import Defaillances from './Defaillances'
@@ -124,6 +125,7 @@ export default function App() {
         <Route path="demandes" element={<Demandes />} />
         <Route path="notifications" element={<Notifications />} />
         <Route path="defaillances" element={<Defaillances />} />
+        <Route path="controle-volumineux" element={<ControleVolumineux />} />
         <Route path="scan/:tourId" element={<ScanPage />} />
       </Route>
 
@@ -132,6 +134,7 @@ export default function App() {
         <Route index element={<OperatorHome />} />
         <Route path="inventaire" element={<Inventaire />} />
         <Route path="search-parcel" element={<SearchParcel />} />
+        <Route path="controle-volumineux" element={<ControleVolumineux />} />
         <Route path="scan/:tourId" element={<ScanPage />} />
         <Route path="compte" element={<AccountSettings />} />
       </Route>
