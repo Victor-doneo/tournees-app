@@ -275,7 +275,7 @@ await browser.close()
 }
 
 // Règles de sélection
-const isDea = it => /(^|[^A-Z0-9])DEA([^A-Z0-9]|$)/i.test(`${it.name || ''} ${it.description || ''} ${JSON.stringify(it.metadata || {})}`)
+const isDea = it => /(^|[^A-Z0-9])(DEA|D3E|DEEE)([^A-Z0-9]|$)/i.test(`${it.name || ''} ${it.description || ''} ${JSON.stringify(it.metadata || {})}`)
 const stat = {}, rows = new Map()
 // Colis livrés (DELIVERED) dans n'importe quelle tâche du jour : une livraison ratée puis livrée au 2e passage n'est plus un colis à retourner
 const delivered = new Set()
