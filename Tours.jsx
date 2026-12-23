@@ -282,6 +282,15 @@ export default function Tours() {
                 <div style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
                   <button
                     className="btn btn-sm"
+                    style={{ background: '#eff6ff', border: '1px solid #bfdbfe', color: '#1d4ed8' }}
+                    onClick={() => navigate(`/admin/controle-volumineux?jour=${date}`)}
+                    title="Scanner des colis volumineux pour cette journée"
+                  >
+                    <ScanLine size={14} />
+                    <span style={{ marginLeft: 4, fontSize: 12 }}>Contrôle volumineux</span>
+                  </button>
+                  <button
+                    className="btn btn-sm"
                     style={{ background: '#f0fdf4', border: '1px solid #a7f3d0', color: '#059669', opacity: validatingDate === date ? 0.5 : 1 }}
                     disabled={validatingDate === date}
                     onClick={() => validateControl(date, dateTours)}

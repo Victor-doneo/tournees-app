@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { supabase } from './supabase'
 import { Camera, Trash2 } from 'lucide-react'
 import CameraScanner from './CameraScanner'
@@ -12,7 +13,8 @@ const tourLabel = t => t?.tours_references?.name || String(t?.name || '').split(
 export default function ControleVolumineux() {
   const { profile } = useAuth()
   const profileRef = useRef(profile); profileRef.current = profile
-  const [jour, setJour] = useState(todayParis())
+  const [params] = useSearchParams()
+  const [jour, setJour] = useState(/^\d{4}-\d{2}-\d{2}$/.test(params.get('jour') || '') ? params.get('jour') : todayParis())
   const [saisie, setSaisie] = useState('')
   const [cam, setCam] = useState(false)
   const [liste, setListe] = useState([])
