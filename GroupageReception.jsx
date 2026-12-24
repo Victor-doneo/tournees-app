@@ -81,6 +81,7 @@ export default function GroupageReception({ groupage, onClose }) {
     const bc = String(code || '').trim()
     if (!bc) return
     // le colis précédent, resté sans réponse, est enregistré sans réserve
+    if (pendingRef.current?.reserve) { setMsg({ etat: 'invalide', texte: 'Photo obligatoire avant de scanner le colis suivant', bc: pendingRef.current.bc }); return }
     if (pendingRef.current) { const p = pendingRef.current; setPending(null); await enregistrer(p, null, null) }
     if (!/^\d{13}$/.test(bc)) { setMsg({ etat: 'invalide', texte: 'Mauvais code barre probable', bc }); return }
     if (scansRef.current.some(s => s.barcode === bc)) { setMsg({ etat: 'doublon', texte: 'Déjà scanné dans ce groupage', bc }); return }
@@ -103,17 +104,14 @@ export default function GroupageReception({ groupage, onClose }) {
   async function terminerPhoto(file) {
     const p = pending
     if (!p) return
-    let path = null
-    if (file) {
-      setPhotoBusy(true)
-      const blob = await shrink(file)
-      path = `reception/${groupage.date_chargement}/${groupage.groupage}-${p.bc}-${Date.now()}.jpg`
-      const { error } = await supabase.storage.from(BUCKET).upload(path, blob, { contentType: 'image/jpeg', upsert: false })
-      setPhotoBusy(false)
-      if (error) { setMsg({ etat: 'invalide', texte: `Photo non envoyée : ${error.message}`, bc: p.bc }); path = null }
-    }
-    setPending(null)
-    await enregistrer(p, p.reserve, path)
+    if (!file) return // photo obligatoire : rien n'est enregistré sans elle
+    setPhotoBusy(true)
+    const blob = await shrink(file)
+    const path = `reception/${groupage.date_chargement}/${groupage.groupage}-${p.bc}-${Date.now()}.jpg`
+    const { error } = await supabase.storage.from(BUCKET).upload(path, blob, { contentType: 'image/jpeg', upsert: false })
+    setPhotoBusy(false)
+    if (error) { setMsg({ etat: 'invalide', texte: `Photo non envoyée : ${error.message}`, bc: p.bc }); return } // on reste sur l'étape photo
+    if (await enregistrer(p, p.reserve, path)) setPending(null)
   }
 
   const col = { tournee: ['#dcfce7', '#166534', '#16a34a'], stock: ['#ffedd5', '#9a3412', '#f97316'], invalide: ['#fee2e2', '#991b1b', '#dc2626'], doublon: ['#dbeafe', '#1e40af', '#3b82f6'] }
@@ -150,13 +148,14 @@ export default function GroupageReception({ groupage, onClose }) {
         )}
         {pending?.reserve && (
           <div style={{ marginBottom: 12, padding: 12, border: '2px solid #fca5a5', borderRadius: 10, background: '#fef2f2' }}>
-            <div style={{ fontWeight: 600, marginBottom: 6 }}>Réserve : {pending.reserve}. Prendre une photo ?</div>
-            <div style={{ display: 'flex', gap: 8 }}>
+            <div style={{ fontWeight: 600, marginBottom: 6 }}>Réserve : {pending.reserve}. Photo obligatoire.</div>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
               <label className="btn btn-primary" style={{ cursor: 'pointer' }}>
                 {photoBusy ? 'Envoi…' : <><Camera size={14} /> Prendre une photo</>}
                 <input type="file" accept="image/*" capture="environment" style={{ display: 'none' }} disabled={photoBusy} onChange={e => { terminerPhoto(e.target.files?.[0]); e.target.value = '' }} />
               </label>
-              <button type="button" className="btn btn-secondary" disabled={photoBusy} onClick={() => terminerPhoto(null)}>Sans photo</button>
+              <button type="button" className="btn btn-ghost" disabled={photoBusy} onClick={() => setPending({ ...pending, reserve: null })} title="Revenir au choix de la réserve">← Changer la réserve</button>
+              {msg?.etat === 'invalide' && msg.texte.startsWith('Photo') && <span style={{ color: '#b91c1c', fontSize: 13 }}>{msg.texte} : réessayez</span>}
             </div>
           </div>
         )}
