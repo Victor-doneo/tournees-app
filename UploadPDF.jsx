@@ -375,19 +375,28 @@ export default function UploadPDF() {
 
       if (tourError) { console.warn(`Tournée ${tour.finalName} ignorée :`, tourError.message); skipped.push(`${tour.finalName} (${tourError.message})`); continue }
 
+      // Insertion des colis par lots, avec 3 essais : une erreur ne doit jamais être ignorée en silence
+      const insererColis = async (rows, label) => {
+        for (let i = 0; i < rows.length; i += 100) {
+          const lot = rows.slice(i, i + 100)
+          let err = null
+          for (let essai = 1; essai <= 3; essai++) {
+            const { error } = await supabase.from('parcels').upsert(lot, { onConflict: 'barcode,tour_id', ignoreDuplicates: true })
+            err = error
+            if (!error) break
+            await new Promise(r => setTimeout(r, 800 * essai))
+          }
+          if (err) { console.warn(`Colis ${label} de ${tour.finalName} non enregistrés :`, err.message); skipped.push(`${tour.finalName} : colis ${label} NON enregistrés (${err.message})`); return false }
+        }
+        return true
+      }
       if (tour.parcels.length > 0) {
-        await supabase.from('parcels').upsert(
-          tour.parcels.map(p => ({ tour_id: tourData.id, barcode: p.barcode, excluded: false, dea: p.dea || false, exclusion_reason: p.isLivraisonContreReprise ? 'Livraison contre reprise' : null })),
-          { onConflict: 'barcode,tour_id', ignoreDuplicates: true }
-        )
-        totalParcels += tour.parcels.length
+        const ok = await insererColis(tour.parcels.map(p => ({ tour_id: tourData.id, barcode: p.barcode, excluded: false, dea: p.dea || false, exclusion_reason: p.isLivraisonContreReprise ? 'Livraison contre reprise' : null })), 'à livrer')
+        if (ok) totalParcels += tour.parcels.length
       }
 
       if (tour.excluded.length > 0) {
-        await supabase.from('parcels').upsert(
-          tour.excluded.map(p => ({ tour_id: tourData.id, barcode: p.barcode, excluded: true, dea: p.dea || false, exclusion_reason: p.exclusionReason || 'Reprise' })),
-          { onConflict: 'barcode,tour_id', ignoreDuplicates: true }
-        )
+        await insererColis(tour.excluded.map(p => ({ tour_id: tourData.id, barcode: p.barcode, excluded: true, dea: p.dea || false, exclusion_reason: p.exclusionReason || 'Reprise' })), 'exclus')
       }
       totalTours++
     }
