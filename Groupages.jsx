@@ -3,6 +3,7 @@ import * as XLSX from 'xlsx'
 import { supabase } from './supabase'
 import { Truck, Camera, Plus, Send, AlertTriangle, RotateCcw, Trash2, Download } from 'lucide-react'
 import { CreateDefaillanceModal } from './Defaillances'
+import GroupageReception, { ReceptionList, loadScans } from './GroupageReception'
 
 const BUCKET = 'cmr-photos'
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(new Date())
@@ -54,6 +55,10 @@ export default function Groupages() {
   const [urls, setUrls] = useState({})
   const [adding, setAdding] = useState(false)
   const [canDelete, setCanDelete] = useState(false) // suppression réservée à un seul compte (fonction SQL can_delete_groupages)
+  const [recepRow, setRecepRow] = useState(null) // groupage ouvert en mode réception
+  const [openList, setOpenList] = useState(null) // groupage dont la liste des colis scannés est dépliée
+  const [listData, setListData] = useState({ scans: [], urls: {} })
+  const [counts, setCounts] = useState({}) // groupage_id -> nb de colis scannés
   const [defRow, setDefRow] = useState(null) // groupage pour lequel on déclare une défaillance
   const [nw, setNw] = useState({ groupage: '', transporteur: '', date_chargement: today() })
 
@@ -71,6 +76,20 @@ export default function Groupages() {
   }
   useEffect(() => { load() }, [from, to]) // eslint-disable-line
   useEffect(() => { supabase.rpc('can_delete_groupages').then(({ data, error: e }) => setCanDelete(!e && data === true)) }, [])
+
+  async function refreshCounts() {
+    const ids = rows.map(r => r.id)
+    if (!ids.length) return setCounts({})
+    const { data } = await supabase.from('groupage_reception_scans').select('groupage_id, statut, reserve').in('groupage_id', ids).limit(5000)
+    const c = {}
+    for (const x of data || []) { const k = c[x.groupage_id] ||= { n: 0, stock: 0, res: 0 }; k.n++; if (x.statut === 'stock') k.stock++; if (x.reserve) k.res++ }
+    setCounts(c)
+  }
+  useEffect(() => { refreshCounts() }, [rows, recepRow]) // eslint-disable-line react-hooks/exhaustive-deps
+  async function toggleList(r) {
+    if (openList === r.id) return setOpenList(null)
+    setOpenList(r.id); setListData(await loadScans(r.id))
+  }
 
   async function patch(id, fields) {
     // Date de complétion des heures : date de la dernière modification des heures, quand présentation ET fin de déchargement sont renseignées (sert aux déclarations REFLEX et Kizeo, même lancées le lendemain)
@@ -208,6 +227,7 @@ export default function Groupages() {
             <button className="btn btn-primary" type="submit">Enregistrer</button>
           </form>
         )}
+        {recepRow && <GroupageReception groupage={recepRow} onClose={() => { setRecepRow(null); if (openList) loadScans(openList).then(setListData) }} />}
         {defRow && (
           <CreateDefaillanceModal
             onClose={() => setDefRow(null)}
@@ -224,7 +244,7 @@ export default function Groupages() {
           : !visibles.length ? <div className="card" style={{ padding: 24, textAlign: 'center', color: 'var(--gray-400)' }}>{rows.length ? `Tous les groupages de la période sont déclarés (${masquees}). Cochez « Afficher les groupages déclarés » pour les voir.` : 'Aucun groupage sur la période'}</div>
           : (
             <div className="table-wrapper"><table>
-              <thead><tr><th>Livraison</th><th>Chargement</th><th>Groupage</th><th>N° de réception</th><th>Transporteur</th><th>Colis attendus</th><th>Poids</th><th>Manquants</th><th>Présentation camion</th><th>Fin déchargement</th><th>CMR</th><th>Déclaration</th><th>ETA Kizeo</th><th>Défaillance</th>{canDelete && <th></th>}</tr></thead>
+              <thead><tr><th>Livraison</th><th>Chargement</th><th>Groupage</th><th>N° de réception</th><th>Transporteur</th><th>Colis attendus</th><th>Poids</th><th>Manquants</th><th>Présentation camion</th><th>Fin déchargement</th><th>CMR</th><th>Réception</th><th>Déclaration</th><th>ETA Kizeo</th><th>Défaillance</th>{canDelete && <th></th>}</tr></thead>
               <tbody>
                 {visibles.map((r, i) => (
                   <Fragment key={r.id}>
@@ -251,6 +271,12 @@ export default function Groupages() {
                           {busy === r.id ? 'Envoi…' : <><Camera size={13} /> {r.cmr_photo_path ? 'Remplacer' : 'Photo'}</>}
                           <input type="file" accept="image/*" capture="environment" style={{ display: 'none' }} disabled={busy === r.id} onChange={e => { upload(r, e.target.files?.[0]); e.target.value = '' }} />
                         </label>
+                      </div>
+                    </td>
+                    <td>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start', minWidth: 130 }}>
+                        <button type="button" className="btn btn-secondary" style={{ fontSize: 12, padding: '4px 10px' }} onClick={() => setRecepRow(r)}>Mode réception</button>
+                        {counts[r.id] ? <button type="button" className="btn btn-ghost" style={{ fontSize: 11, padding: '1px 6px' }} onClick={() => toggleList(r)}>{openList === r.id ? '▾' : '▸'} {counts[r.id].n} scanné(s){counts[r.id].stock ? ` · ${counts[r.id].stock} stock` : ''}{counts[r.id].res ? ` · ${counts[r.id].res} réserve(s)` : ''}</button> : <span style={{ fontSize: 11, color: 'var(--gray-400)' }}>aucun scan</span>}
                       </div>
                     </td>
                     <td>
@@ -285,6 +311,9 @@ export default function Groupages() {
                     </td>
                     {canDelete && <td><button type="button" className="btn btn-ghost" style={{ color: 'var(--red, #b91c1c)', padding: '4px 6px' }} onClick={() => supprimer(r)} title="Supprimer ce groupage"><Trash2 size={15} /></button></td>}
                   </tr>
+                  {openList === r.id && (
+                    <tr><td colSpan={20} style={{ background: 'var(--gray-50, #f9fafb)', padding: 12 }}><ReceptionList scans={listData.scans} urls={listData.urls} /></td></tr>
+                  )}
                   </Fragment>
                 ))}
               </tbody>
