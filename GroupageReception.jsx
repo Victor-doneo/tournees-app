@@ -21,6 +21,8 @@ async function shrink(file) {
 }
 
 // Liste des BP scannés d'un groupage (affichée dans la ligne du groupage et dans le mode réception)
+const photosDe = s => (s.photo_paths && s.photo_paths.length ? s.photo_paths : s.photo_path ? [s.photo_path] : [])
+
 export function ReceptionList({ scans, urls }) {
   if (!scans.length) return <div style={{ color: 'var(--gray-400)', fontSize: 13 }}>Aucun colis scanné</div>
   return (
@@ -32,7 +34,7 @@ export function ReceptionList({ scans, urls }) {
             <td style={{ fontFamily: 'monospace' }}>{s.barcode}</td>
             <td style={{ fontWeight: 700, color: s.statut === 'stock' ? '#9a3412' : '#166534' }}>{s.statut === 'stock' ? 'À mettre en stock' : `${s.tour_name}${s.delivery_date ? ' · ' + fr(s.delivery_date).slice(0, 5) : ''}`}</td>
             <td>{s.reserve ? <span style={{ color: '#b91c1c', fontWeight: 600 }}>{s.reserve}</span> : '—'}</td>
-            <td>{s.photo_path && urls[s.photo_path] ? <a href={urls[s.photo_path]} target="_blank" rel="noreferrer"><img src={urls[s.photo_path]} alt="" style={{ height: 34, borderRadius: 4 }} /></a> : '—'}</td>
+            <td>{photosDe(s).length ? <div style={{ display: 'flex', gap: 4 }}>{photosDe(s).map(p => urls[p] ? <a key={p} href={urls[p]} target="_blank" rel="noreferrer"><img src={urls[p]} alt="" style={{ height: 34, borderRadius: 4 }} /></a> : null)}</div> : '—'}</td>
             <td style={{ fontSize: 12, color: 'var(--gray-500)' }}>{new Date(s.scanned_at).toLocaleTimeString('fr-FR', { timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit' })}</td>
           </tr>
         ))}
@@ -44,7 +46,7 @@ export function ReceptionList({ scans, urls }) {
 export async function loadScans(groupageId) {
   const { data } = await supabase.from('groupage_reception_scans').select('*').eq('groupage_id', groupageId).order('scanned_at', { ascending: false })
   const scans = data || []
-  const paths = scans.map(s => s.photo_path).filter(Boolean)
+  const paths = scans.flatMap(photosDe)
   let urls = {}
   if (paths.length) { const { data: s } = await supabase.storage.from(BUCKET).createSignedUrls(paths, 3600); for (const x of s || []) if (x.signedUrl) urls[x.path] = x.signedUrl }
   return { scans, urls }
@@ -69,15 +71,16 @@ export default function GroupageReception({ groupage, onClose }) {
 
   const enregistrer = useCallback(async (p, reserve, photoPath) => {
     if (p.edit) { // modification d'un colis déjà scanné (administrateur) : réserve et photo seulement
-      const { error: ue } = await supabase.from('groupage_reception_scans').update({ reserve: reserve || null, photo_path: photoPath || null }).eq('id', p.edit.id)
+      const { error: ue } = await supabase.from('groupage_reception_scans').update({ reserve: reserve || null, photo_path: (photoPath || [])[0] || null, photo_paths: photoPath || [] }).eq('id', p.edit.id)
       if (ue) { setMsg({ etat: 'invalide', texte: `Non modifié : ${ue.message}`, bc: p.bc }); return false }
-      if (p.edit.photo_path && p.edit.photo_path !== photoPath) supabase.storage.from(BUCKET).remove([p.edit.photo_path]).catch(() => {})
+      const anciennes = photosDe(p.edit).filter(x => !(photoPath || []).includes(x))
+      if (anciennes.length) supabase.storage.from(BUCKET).remove(anciennes).catch(() => {})
       await recharger()
       return true
     }
     const { error } = await supabase.from('groupage_reception_scans').insert({
       groupage_id: groupage.id, barcode: p.bc, statut: p.statut, tour_name: p.tour_name || null, delivery_date: p.delivery_date || null,
-      reserve: reserve || null, photo_path: photoPath || null, scanned_by: profile?.id || null,
+      reserve: reserve || null, photo_path: (photoPath || [])[0] || null, photo_paths: photoPath || [], scanned_by: profile?.id || null,
     })
     if (error) { setMsg({ etat: 'invalide', texte: `Non enregistré : ${error.message}`, bc: p.bc }); return false }
     await recharger()
@@ -110,19 +113,31 @@ export default function GroupageReception({ groupage, onClose }) {
     const p = pending
     if (!p) return
     if (!reserve) { setPending(null); await enregistrer(p, null, null); return }
-    setPending({ ...p, reserve }) // étape « photo »
+    setPending({ ...p, reserve, photos: [] }) // étape « photos »
   }
-  async function terminerPhoto(file) {
-    const p = pending
-    if (!p) return
-    if (!file) return // photo obligatoire : rien n'est enregistré sans elle
+  // Plusieurs photos possibles : chacune est envoyée tout de suite, puis « Valider » enregistre le colis (au moins 1 photo)
+  async function ajouterPhoto(file) {
+    const p = pendingRef.current
+    if (!p || !file) return
     setPhotoBusy(true)
     const blob = await shrink(file)
     const path = `reception/${groupage.date_chargement}/${groupage.groupage}-${p.bc}-${Date.now()}.jpg`
     const { error } = await supabase.storage.from(BUCKET).upload(path, blob, { contentType: 'image/jpeg', upsert: false })
     setPhotoBusy(false)
-    if (error) { setMsg({ etat: 'invalide', texte: `Photo non envoyée : ${error.message}`, bc: p.bc }); return } // on reste sur l'étape photo
-    if (await enregistrer(p, p.reserve, path)) setPending(null)
+    if (error) { setMsg({ etat: 'invalide', texte: `Photo non envoyée : ${error.message}`, bc: p.bc }); return }
+    setPending(cur => cur ? { ...cur, photos: [...(cur.photos || []), path] } : cur)
+    const { data: sg } = await supabase.storage.from(BUCKET).createSignedUrl(path, 3600)
+    if (sg?.signedUrl) setUrls(u => ({ ...u, [path]: sg.signedUrl }))
+  }
+  async function validerPhotos() {
+    const p = pendingRef.current
+    if (!p || !(p.photos || []).length) return // photo obligatoire
+    if (await enregistrer(p, p.reserve, p.photos)) setPending(null)
+  }
+  function changerReserve() {
+    const p = pendingRef.current
+    if ((p?.photos || []).length) supabase.storage.from(BUCKET).remove(p.photos).catch(() => {}) // photos déjà envoyées : on les retire
+    setPending({ ...p, reserve: null, photos: [] })
   }
 
   const col = { tournee: ['#dcfce7', '#166534', '#16a34a'], stock: ['#ffedd5', '#9a3412', '#f97316'], invalide: ['#fee2e2', '#991b1b', '#dc2626'], doublon: ['#dbeafe', '#1e40af', '#3b82f6'] }
@@ -160,13 +175,15 @@ export default function GroupageReception({ groupage, onClose }) {
         )}
         {pending?.reserve && (
           <div style={{ marginBottom: 12, padding: 12, border: '2px solid #fca5a5', borderRadius: 10, background: '#fef2f2' }}>
-            <div style={{ fontWeight: 600, marginBottom: 6 }}>Réserve : {pending.reserve}. Photo obligatoire.</div>
+            <div style={{ fontWeight: 600, marginBottom: 6 }}>Réserve : {pending.reserve}. Photo obligatoire (plusieurs possibles).</div>
+            {(pending.photos || []).length > 0 && <div style={{ display: 'flex', gap: 6, marginBottom: 8, flexWrap: 'wrap' }}>{pending.photos.map(p => urls[p] ? <img key={p} src={urls[p]} alt="" style={{ height: 56, borderRadius: 6, border: '1px solid #e5e7eb' }} /> : <span key={p} style={{ fontSize: 12 }}>photo envoyée</span>)}</div>}
             <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-              <label className="btn btn-primary" style={{ cursor: 'pointer' }}>
-                {photoBusy ? 'Envoi…' : <><Camera size={14} /> Prendre une photo</>}
-                <input type="file" accept="image/*" capture="environment" style={{ display: 'none' }} disabled={photoBusy} onChange={e => { terminerPhoto(e.target.files?.[0]); e.target.value = '' }} />
+              <label className={`btn ${(pending.photos || []).length ? 'btn-secondary' : 'btn-primary'}`} style={{ cursor: 'pointer' }}>
+                {photoBusy ? 'Envoi…' : <><Camera size={14} /> {(pending.photos || []).length ? 'Ajouter une photo' : 'Prendre une photo'}</>}
+                <input type="file" accept="image/*" capture="environment" style={{ display: 'none' }} disabled={photoBusy} onChange={e => { ajouterPhoto(e.target.files?.[0]); e.target.value = '' }} />
               </label>
-              <button type="button" className="btn btn-ghost" disabled={photoBusy} onClick={() => setPending({ ...pending, reserve: null })} title="Revenir au choix de la réserve">← Changer la réserve</button>
+              <button type="button" className="btn btn-primary" disabled={photoBusy || !(pending.photos || []).length} onClick={validerPhotos}>Valider ({(pending.photos || []).length} photo{(pending.photos || []).length > 1 ? 's' : ''})</button>
+              <button type="button" className="btn btn-ghost" disabled={photoBusy} onClick={changerReserve} title="Revenir au choix de la réserve">← Changer la réserve</button>
               {msg?.etat === 'invalide' && msg.texte.startsWith('Photo') && <span style={{ color: '#b91c1c', fontSize: 13 }}>{msg.texte} : réessayez</span>}
             </div>
           </div>

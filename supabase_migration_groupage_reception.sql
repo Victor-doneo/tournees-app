@@ -29,3 +29,6 @@ drop policy if exists cmr_photos_operator_reception_read on storage.objects;
 create policy cmr_photos_operator_reception_read on storage.objects for select to authenticated using (bucket_id = 'cmr-photos' and name like 'reception/%' and public.my_active_role() = 'operator');
 drop policy if exists cmr_photos_operator_reception_insert on storage.objects;
 create policy cmr_photos_operator_reception_insert on storage.objects for insert to authenticated with check (bucket_id = 'cmr-photos' and name like 'reception/%' and public.my_active_role() = 'operator');
+
+alter table public.groupage_reception_scans add column if not exists photo_paths text[] not null default '{}';
+update public.groupage_reception_scans set photo_paths = array[photo_path] where photo_path is not null and photo_paths = '{}';
