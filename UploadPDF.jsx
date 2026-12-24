@@ -407,6 +407,8 @@ export default function UploadPDF() {
 
     setResult({ success: true, tours: totalTours, parcels: totalParcels, details: tours.map(t => ({ name: t.finalName, parcels: t.parcels, excluded: t.excluded })) })
     toast.success(`Import terminé : ${totalTours} tournées, ${totalParcels} colis`)
+    // Vérification immédiate : un mail part si l'import est incomplet (en plus du contrôle automatique toutes les 15 min)
+    supabase.functions.invoke('alerte-import-pdf', { body: {} }).catch(() => {})
     if (skipped.length) toast.error(`${skipped.length} tournée(s) NON importée(s) : ${skipped.join(' ; ')}`, { duration: 15000 })
   }
 
