@@ -68,6 +68,13 @@ export default function GroupageReception({ groupage, onClose }) {
   useEffect(() => { if (!cam) inputRef.current?.focus() }, [cam, pending])
 
   const enregistrer = useCallback(async (p, reserve, photoPath) => {
+    if (p.edit) { // modification d'un colis déjà scanné (administrateur) : réserve et photo seulement
+      const { error: ue } = await supabase.from('groupage_reception_scans').update({ reserve: reserve || null, photo_path: photoPath || null }).eq('id', p.edit.id)
+      if (ue) { setMsg({ etat: 'invalide', texte: `Non modifié : ${ue.message}`, bc: p.bc }); return false }
+      if (p.edit.photo_path && p.edit.photo_path !== photoPath) supabase.storage.from(BUCKET).remove([p.edit.photo_path]).catch(() => {})
+      await recharger()
+      return true
+    }
     const { error } = await supabase.from('groupage_reception_scans').insert({
       groupage_id: groupage.id, barcode: p.bc, statut: p.statut, tour_name: p.tour_name || null, delivery_date: p.delivery_date || null,
       reserve: reserve || null, photo_path: photoPath || null, scanned_by: profile?.id || null,
@@ -82,9 +89,13 @@ export default function GroupageReception({ groupage, onClose }) {
     if (!bc) return
     // le colis précédent, resté sans réponse, est enregistré sans réserve
     if (pendingRef.current?.reserve) { setMsg({ etat: 'invalide', texte: 'Photo obligatoire avant de scanner le colis suivant', bc: pendingRef.current.bc }); return }
-    if (pendingRef.current) { const p = pendingRef.current; setPending(null); await enregistrer(p, null, null) }
+    if (pendingRef.current) { const p = pendingRef.current; setPending(null); if (!p.edit) await enregistrer(p, null, null) } // une modification abandonnée ne change rien
     if (!/^\d{13}$/.test(bc)) { setMsg({ etat: 'invalide', texte: 'Mauvais code barre probable', bc }); return }
-    if (scansRef.current.some(s => s.barcode === bc)) { setMsg({ etat: 'doublon', texte: 'Déjà scanné dans ce groupage', bc }); return }
+    const deja = scansRef.current.find(s => s.barcode === bc)
+    if (deja) {
+      if (profile?.role === 'admin') { setMsg({ etat: 'doublon', texte: `Déjà scanné${deja.reserve ? ' (' + deja.reserve + ')' : ''} : modifier la réserve`, bc }); setPending({ bc, edit: deja }); return }
+      setMsg({ etat: 'doublon', texte: 'Déjà scanné dans ce groupage', bc }); return
+    }
     const { data, error } = await supabase.from('parcels')
       .select('id, tours!inner(name, tours_references(name), delivery_dates!inner(delivery_date))')
       .eq('barcode', bc).eq('excluded', false).gte('tours.delivery_dates.delivery_date', today())
@@ -93,7 +104,7 @@ export default function GroupageReception({ groupage, onClose }) {
     const p = tours.length ? { bc, statut: 'tournee', tour_name: tours[0].label, delivery_date: tours[0].date } : { bc, statut: 'stock' }
     setMsg({ etat: p.statut, texte: p.statut === 'tournee' ? p.tour_name : 'À mettre en stock', bc })
     setPending(p)
-  }, [enregistrer])
+  }, [enregistrer, profile])
 
   async function repondre(reserve) {
     const p = pending
@@ -127,7 +138,7 @@ export default function GroupageReception({ groupage, onClose }) {
         <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
           <input ref={inputRef} className="form-control" style={{ flex: 1, fontFamily: 'monospace', fontSize: 20 }} inputMode="numeric" autoFocus placeholder="Scanner un BP (13 chiffres)…"
             value={saisie} onChange={e => setSaisie(e.target.value)}
-            onKeyDown={e => { if (e.key === 'Enter') { const c = saisie; setSaisie(''); if (!c.trim() && pending && !pending.reserve) repondre(null); else traiter(c) } }} />
+            onKeyDown={e => { if (e.key === 'Enter') { const c = saisie; setSaisie(''); if (!c.trim() && pending && !pending.reserve && !pending.edit) repondre(null); else traiter(c) } }} />
           <button type="button" className="btn btn-secondary" onClick={() => setCam(true)}><Camera size={14} /> Caméra</button>
         </div>
 
@@ -139,9 +150,10 @@ export default function GroupageReception({ groupage, onClose }) {
 
         {pending && !pending.reserve && (
           <div style={{ marginBottom: 12 }}>
-            <div style={{ fontWeight: 600, marginBottom: 6 }}>Réserve sur ce colis ?</div>
+            <div style={{ fontWeight: 600, marginBottom: 6 }}>{pending.edit ? 'Modifier la réserve de ce colis :' : 'Réserve sur ce colis ?'}</div>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <button type="button" className="btn btn-primary" onClick={() => repondre(null)}>Aucune réserve (Entrée)</button>
+              <button type="button" className="btn btn-primary" onClick={() => repondre(null)}>{pending.edit ? 'Aucune réserve' : 'Aucune réserve (Entrée)'}</button>
+              {pending.edit && <button type="button" className="btn btn-ghost" onClick={() => setPending(null)}>Annuler</button>}
               {RESERVES.map(r => <button key={r} type="button" className="btn btn-secondary" style={{ color: '#b91c1c' }} onClick={() => repondre(r)}>{r}</button>)}
             </div>
           </div>

@@ -26,6 +26,7 @@ import EmailRecipients from './EmailRecipients'
 import OperatorHome from './OperatorHome'
 import ScanPage from './ScanPage'
 import ControleVolumineux from './ControleVolumineux'
+import OperatorReception from './OperatorReception'
 import Demandes from './Demandes'
 import Notifications from './Notifications'
 import Defaillances from './Defaillances'
@@ -135,6 +136,7 @@ export default function App() {
         <Route path="inventaire" element={<Inventaire />} />
         <Route path="search-parcel" element={<SearchParcel />} />
         <Route path="controle-volumineux" element={<ControleVolumineux />} />
+        <Route path="reception-groupages" element={<OperatorReception />} />
         <Route path="scan/:tourId" element={<ScanPage />} />
         <Route path="compte" element={<AccountSettings />} />
       </Route>
