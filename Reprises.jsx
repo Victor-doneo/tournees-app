@@ -6,13 +6,21 @@ export default function Reprises() {
   const [reprises, setReprises] = useState([])
   const [lcr, setLcr] = useState([])
   const [loading, setLoading] = useState(true)
-  const [filterDate, setFilterDate] = useState(() => {
-    const tomorrow = new Date()
-    tomorrow.setDate(tomorrow.getDate() + 1)
-    return tomorrow.toISOString().split('T')[0]
-  })
+  const [filterDate, setFilterDate] = useState(null) // défini au chargement : prochaine journée de livraison importée
 
-  useEffect(() => { fetchReprises() }, [filterDate])
+  // Journée par défaut : la prochaine journée de livraison qui a des tournées (aujourd'hui ou après, heure de Paris),
+  // sinon la dernière importée. (Avant : « demain » en UTC, vide les jours sans livraison comme le 25/12 ou le dimanche.)
+  useEffect(() => {
+    (async () => {
+      const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(new Date())
+      const { data: next } = await supabase.from('delivery_dates').select('delivery_date, tours!inner(id)').gte('delivery_date', today).order('delivery_date', { ascending: true }).limit(1)
+      if (next?.[0]) return setFilterDate(next[0].delivery_date)
+      const { data: last } = await supabase.from('delivery_dates').select('delivery_date, tours!inner(id)').order('delivery_date', { ascending: false }).limit(1)
+      setFilterDate(last?.[0]?.delivery_date || today)
+    })()
+  }, [])
+
+  useEffect(() => { if (filterDate !== null) fetchReprises() }, [filterDate])
 
   async function fetchReprises() {
     setLoading(true)
@@ -100,7 +108,7 @@ export default function Reprises() {
             <input
               type="date"
               className="form-input"
-              value={filterDate}
+              value={filterDate || ''}
               onChange={e => setFilterDate(e.target.value)}
               style={{ width: 'auto' }}
             />
